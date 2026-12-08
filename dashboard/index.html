@@ -1,77 +1,15 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sakura Token Launch Radar</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./app.css">
-</head>
-<body>
-  <div id="app" class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">S</div>
-        <div>
-          <h1>Sakura Token Launch Radar</h1>
-          <p class="subtitle" id="meta-line">Loading snapshot...</p>
-        </div>
-      </div>
-      <div class="model-pill" id="model-pill"></div>
-    </header>
-
-    <section class="audit-strip" id="audit-strip" aria-label="758 Protocol Accounting"></section>
-    <section class="evidence-strip" id="evidence-strip" aria-label="Dual Validation and Placebo Court"></section>
-
-    <section class="controls" id="controls-bar">
-      <div class="tabs-slice-row">
-        <div class="view-tabs" id="view-tabs" role="tablist"></div>
-        <div class="slice-group" id="slice-group">
-          <span class="slice-lbl">Capital Slice:</span>
-          <button type="button" class="slice-btn" data-slice="1000">$1K</button>
-          <button type="button" class="slice-btn" data-slice="5000">$5K</button>
-          <button type="button" class="slice-btn" data-slice="10000">$10K</button>
-        </div>
-      </div>
-      <div class="filter-row">
-        <label class="field">
-          <span>Search</span>
-          <input type="search" id="filter-search" placeholder="Name, slug, chain...">
-        </label>
-        <label class="field">
-          <span>Category</span>
-          <select id="filter-cat"></select>
-        </label>
-        <label class="field">
-          <span>Chain</span>
-          <select id="filter-chain"></select>
-        </label>
-        <label class="field">
-          <span>Farm Verdict</span>
-          <select id="filter-verdict">
-            <option value="ALL">All Verdicts</option>
-            <option value="HIGH">Strong + Selective</option>
-            <option value="Strong Farm">Strong Farm</option>
-            <option value="Selective">Selective</option>
-            <option value="Watch">Watch</option>
-            <option value="Skip">Skip</option>
-          </select>
-        </label>
-        <button type="button" class="btn" id="export-csv">Export CSV</button>
-        <button type="button" class="btn btn-ghost" id="reset-filters">Reset</button>
-      </div>
-    </section>
-
-    <main id="main-content"></main>
-
-    <footer class="footer">
-      <span>Implied values reflect sealed DefiLlama TVL &amp; live-peer ratios (E[V] = V|launch × P(token)); watchlist status means records no token.</span>
-      <span id="footer-status"></span>
-    </footer>
-  </div>
-
-  <script src="../data.js"></script>
-  <script src="./model.js"></script>
-  <script src="./app.js"></script>
-</body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sakura Token Launch Radar</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./app.css"></head><body>
+<div id="app" class="shell">
+  <header class="topbar"><div class="brand"><div class="brand-mark" aria-hidden="true">S</div><div><h1>Sakura Token Launch Radar</h1><p class="subtitle" id="meta-line">Loading...</p></div></div><div class="model-pill" id="model-pill"></div></header>
+  <section class="audit-strip" id="audit-strip"></section>
+  <section class="evidence-strip" id="evidence-strip"></section>
+  <section class="controls" id="controls-bar">
+    <div class="tabs-slice-row"><div class="view-tabs" id="view-tabs"></div><div class="right-toggles"><label class="mode-wrap"><span>Mode</span><select id="model-mode"><option value="ev">Balanced E[V]</option><option value="conv">Conviction P²</option><option value="upside">Early &lt;$200M</option></select></label><div class="slice-group" id="slice-group"><span class="slice-lbl">Slice</span><button class="slice-btn" data-slice="1000">$1K</button><button class="slice-btn" data-slice="5000">$5K</button><button class="slice-btn" data-slice="10000">$10K</button></div></div></div>
+    <div class="filter-row"><label class="field"><span>Search</span><input type="search" id="filter-search" placeholder="Name, slug, chain..."></label><label class="field"><span>Category</span><select id="filter-cat"></select></label><label class="field"><span>Chain</span><select id="filter-chain"></select></label><label class="field"><span>Verdict</span><select id="filter-verdict"><option value="ALL">All Verdicts</option><option value="HIGH">Strong + Selective</option><option value="Strong Farm">Strong Farm</option><option value="Selective">Selective</option><option value="Watch">Watch</option><option value="Skip">Skip</option></select></label><button class="btn" id="sort-net">Best $/hr</button><button class="btn" id="export-csv">Export CSV</button><button class="btn btn-ghost" id="reset-filters">Reset</button></div>
+  </section>
+  <section class="spotlight hidden" id="spotlight-bar"></section>
+  <main id="main-content"></main>
+  <footer class="footer"><span>Implied values reflect sealed DefiLlama TVL &amp; live-peer ratios (E[V] = V|launch × P(token)); watchlist status means records no token.</span><span id="footer-status"></span></footer>
+</div>
+<script src="../data.js"></script><script src="./model.js"></script><script src="./app.js"></script>
+</body></html>

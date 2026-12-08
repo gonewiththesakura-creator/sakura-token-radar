@@ -152,7 +152,7 @@ async function run(): Promise<void> {
     dashBytes += statSync(full).size;
     assert.equal(/https?:\/\//i.test(readFileSync(full, 'utf8')), false, `external URL in ${f}`);
   }
-  assert.ok(dashBytes < 65_536, `dashboard/ size ${dashBytes} >= 65536`);
+  assert.ok(dashBytes <= 61_500, `dashboard/ size ${dashBytes} > 61500`);
 
   // 5. Screenshots & zero-truncation dossier
   const shotsDir = join(outDir, 'screenshots');
@@ -169,7 +169,7 @@ async function run(): Promise<void> {
   const dossierBuf = readFileSync(join(outDir, 'dossier.json'));
   const rebuilt = buildDossier(outDir, { text_max_bytes: 65_536, screenshots: { max: 4, max_bytes: 524_288 }, dashboard: { max_files: 400, max_bytes: 4_194_304 } });
   assert.equal(Buffer.compare(dossierBuf, Buffer.from(rebuilt)), 0);
-  assert.ok(dossierBuf.length < 1_572_864);
+  assert.ok(dossierBuf.length <= 583_680, `dossier.json ${dossierBuf.length} > 583680`);
   const dossierObj = JSON.parse(dossierBuf.toString('utf8'));
   assert.equal(dossierObj.text.includes('[Cut at'), false);
   assert.equal(dossierObj.text.includes('not shown'), false);
