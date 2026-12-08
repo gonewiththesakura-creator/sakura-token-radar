@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sakura Token Launch Radar</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div id="app" class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">S</div>
+        <div>
+          <h1>Sakura Token Launch Radar</h1>
+          <p class="subtitle" id="meta-line">Loading snapshot metadata...</p>
+        </div>
+      </div>
+      <div class="model-pill" id="model-pill"></div>
+    </header>
+
+    <section class="audit-strip" id="audit-strip" aria-label="Protocol Accounting Strip"></section>
+
+    <section class="controls" id="controls-bar">
+      <div class="view-tabs" id="view-tabs" role="tablist"></div>
+      <div class="filter-row">
+        <label class="field search-field">
+          <span>Search</span>
+          <input type="search" id="filter-search" placeholder="Name, slug, chain...">
+        </label>
+        <label class="field">
+          <span>Category</span>
+          <select id="filter-cat"></select>
+        </label>
+        <label class="field">
+          <span>Chain</span>
+          <select id="filter-chain"></select>
+        </label>
+        <label class="field">
+          <span>Min TVL</span>
+          <select id="filter-tvl">
+            <option value="0">All (&gt;= $5M)</option>
+            <option value="10000000">$10M+</option>
+            <option value="25000000">$25M+</option>
+            <option value="50000000">$50M+ (Floor)</option>
+            <option value="100000000">$100M+</option>
+            <option value="250000000">$250M+</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn-ghost" id="toggle-sandbox">Model Sandbox</button>
+        <button type="button" class="btn btn-ghost" id="reset-filters">Reset</button>
+      </div>
+      <div class="sandbox-panel hidden" id="sandbox-panel"></div>
+    </section>
+
+    <main id="main-content"></main>
+
+    <footer class="footer">
+      <span>Implied values are empirical model estimates from sealed DefiLlama TVL &amp; live-peer MCAP/TVL ratios, not token launch predictions.</span>
+      <span id="footer-status"></span>
+    </footer>
+  </div>
+
+  <script src="../data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

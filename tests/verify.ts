@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { SnapshotFile } from '../lib/types.ts';
+import { buildDossier } from '../vendor/makefun-board.ts';
+
+function readJpegDimensions(buf: Buffer): { width: number; height: number } {
+  assert.equal(buf[0], 0xff);
+  assert.equal(buf[1], 0xd8);
+  let i = 2;
+  while (i < buf.length) {
+    if (buf[i] !== 0xff) break;
+    const marker = buf[i + 1]!;
+    if (marker === 0xc0 || marker === 0xc2) {
+      const height = buf.readUInt16BE(i + 5);
+      const width = buf.readUInt16BE(i + 7);
+      return { width, height };
+    }
+    const segLen = buf.readUInt16BE(i + 2);
+    i += 2 + segLen;
+  }
+  throw new Error('Could not parse JPEG SOF dimensions');
+}
+
+function run(): void {
+  const root = process.cwd();
+  const outDir = join(root, process.env.MAKEFUN_OUTPUT_DIR || 'out');
+  const snapshotPath =
+    process.env.SNAPSHOT_PATH || 'd:/aliveGEMINI/bounties/makefun/token-radar-01-kit/input/snapshot.json';
+
+  const snapshot: SnapshotFile = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+  const board = JSON.parse(readFileSync(join(outDir, 'board.json'), 'utf8'));
+
+  // 1. 758 accounting
+  const a = board.audit;
+  assert.equal(a.total_indexed, 758);
+  assert.equal(a.watchlist_count, 40);
+  assert.equal(a.watchlist_count + a.early_pre_token_count, a.ranked_count);
+  assert.equal(a.ranked_count + a.live_token_peers_count + a.excluded_count, 758);
+
+  // 2. Board schema, watchlist coverage, monotonic values
+  const rows = board.rows;
+  assert.ok(Array.isArray(rows) && rows.length >= 100 && rows.length <= 4000);
+  const snapSlugs = new Set(snapshot.protocols.map((p) => p.slug));
+  const rowSlugs = new Set<string>();
+  let prevVal = Infinity;
+  const distinctVals = new Set<number>();
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    assert.ok(snapSlugs.has(r.slug), `unknown slug ${r.slug}`);
+    assert.ok(!rowSlugs.has(r.slug), `duplicate slug ${r.slug}`);
+    rowSlugs.add(r.slug);
+    assert.equal(r.rank, i + 1);
+    assert.ok(Number.isSafeInteger(r.implied_value_usd) && r.implied_value_usd > 0);
+    assert.ok(r.implied_value_usd <= 100_000_000_000_000);
+    assert.ok(r.implied_value_usd <= prevVal, `non-monotonic at rank ${r.rank}`);
+    prevVal = r.implied_value_usd;
+    distinctVals.add(r.implied_value_usd);
+
+    assert.ok(Array.isArray(r.farm_steps) && r.farm_steps.length >= 3 && r.farm_steps.length <= 12);
+    for (const s of r.farm_steps) {
+      const trimmed = s.trim();
+      assert.ok(trimmed.length >= 20 && trimmed.length <= 600, `bad step length ${trimmed.length}`);
+      assert.ok(trimmed.includes('$'), `missing USD cost in step: ${trimmed}`);
+    }
+  }
+  assert.ok(distinctVals.size > 1, 'all implied values equal');
+
+  for (const wlSlug of snapshot.watchlist) {
+    assert.ok(rowSlugs.has(wlSlug), `missing watchlist slug ${wlSlug}`);
+  }
+
+  // 3. Dashboard size & zero external URLs
+  const dashDir = join(outDir, 'dashboard');
+  const dashFiles = readdirSync(dashDir);
+  assert.ok(dashFiles.includes('index.html'));
+  assert.ok(dashFiles.some((f) => f.endsWith('.css')));
+  assert.ok(dashFiles.some((f) => f.endsWith('.js')));
+  let dashBytes = 0;
+  for (const f of dashFiles) {
+    const full = join(dashDir, f);
+    dashBytes += statSync(full).size;
+    const txt = readFileSync(full, 'utf8');
+    assert.equal(/https?:\/\//i.test(txt), false, `external URL found in dashboard/${f}`);
+  }
+  assert.ok(dashBytes < 60_000, `dashboard/ size ${dashBytes} >= 60000`);
+
+  // 4. Screenshots dimensions & byte caps
+  const shotsDir = join(outDir, 'screenshots');
+  const shotFiles = readdirSync(shotsDir).sort();
+  assert.deepEqual(shotFiles, ['1-board.jpg', '2-detail.jpg', '3-filtered.jpg']);
+  for (const f of shotFiles) {
+    const buf = readFileSync(join(shotsDir, f));
+    assert.ok(buf.length <= 350_000, `${f} size ${buf.length} > 350000`);
+    const dims = readJpegDimensions(buf);
+    assert.equal(dims.width, 1440);
+    assert.equal(dims.height, 900);
+  }
+
+  // 5. Dossier match, cap, and untruncated text
+  const dossierBuf = readFileSync(join(outDir, 'dossier.json'));
+  const rebuilt = buildDossier(outDir, {
+    text_max_bytes: 65_536,
+    screenshots: { max: 4, max_bytes: 524_288 },
+    dashboard: { max_files: 400, max_bytes: 4_194_304 },
+  });
+  assert.equal(Buffer.compare(dossierBuf, Buffer.from(rebuilt)), 0, 'dossier mismatch');
+  assert.ok(dossierBuf.length < 1_572_864, `dossier ${dossierBuf.length} >= 1.5 MiB`);
+  const dossierObj = JSON.parse(dossierBuf.toString('utf8'));
+  assert.equal(dossierObj.text.includes('[Cut at'), false, 'dashboard text was truncated in dossier');
+
+  console.log(
+    JSON.stringify({
+      ok: true,
+      audit: a,
+      dashBytes,
+      dossierBytes: dossierBuf.length,
+      screenshots: shotFiles.map((f) => ({ name: f, bytes: statSync(join(shotsDir, f)).size })),
+    }),
+  );
+}
+
+run();
