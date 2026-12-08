@@ -14,18 +14,27 @@
         <div class="brand-mark" aria-hidden="true">S</div>
         <div>
           <h1>Sakura Token Launch Radar</h1>
-          <p class="subtitle" id="meta-line">Loading snapshot metadata...</p>
+          <p class="subtitle" id="meta-line">Loading snapshot...</p>
         </div>
       </div>
       <div class="model-pill" id="model-pill"></div>
     </header>
 
-    <section class="audit-strip" id="audit-strip" aria-label="Protocol Accounting Strip"></section>
+    <section class="audit-strip" id="audit-strip" aria-label="758 Protocol Accounting"></section>
+    <section class="evidence-strip" id="evidence-strip" aria-label="Held-Out Evidence Court"></section>
 
     <section class="controls" id="controls-bar">
-      <div class="view-tabs" id="view-tabs" role="tablist"></div>
+      <div class="tabs-slice-row">
+        <div class="view-tabs" id="view-tabs" role="tablist"></div>
+        <div class="slice-group" id="slice-group">
+          <span class="slice-lbl">Capital Slice:</span>
+          <button type="button" class="slice-btn" data-slice="1000">$1K</button>
+          <button type="button" class="slice-btn" data-slice="5000">$5K</button>
+          <button type="button" class="slice-btn" data-slice="10000">$10K</button>
+        </div>
+      </div>
       <div class="filter-row">
-        <label class="field search-field">
+        <label class="field">
           <span>Search</span>
           <input type="search" id="filter-search" placeholder="Name, slug, chain...">
         </label>
@@ -38,26 +47,24 @@
           <select id="filter-chain"></select>
         </label>
         <label class="field">
-          <span>Min TVL</span>
-          <select id="filter-tvl">
-            <option value="0">All (&gt;= $5M)</option>
-            <option value="10000000">$10M+</option>
-            <option value="25000000">$25M+</option>
-            <option value="50000000">$50M+ (Floor)</option>
-            <option value="100000000">$100M+</option>
-            <option value="250000000">$250M+</option>
+          <span>Farm Verdict</span>
+          <select id="filter-verdict">
+            <option value="ALL">All Verdicts</option>
+            <option value="HIGH">Strong + Selective</option>
+            <option value="Strong Farm">Strong Farm</option>
+            <option value="Selective">Selective</option>
+            <option value="Watch">Watch</option>
+            <option value="Skip">Skip</option>
           </select>
         </label>
-        <button type="button" class="btn btn-ghost" id="toggle-sandbox">Model Sandbox</button>
         <button type="button" class="btn btn-ghost" id="reset-filters">Reset</button>
       </div>
-      <div class="sandbox-panel hidden" id="sandbox-panel"></div>
     </section>
 
     <main id="main-content"></main>
 
     <footer class="footer">
-      <span>Implied values are empirical model estimates from sealed DefiLlama TVL &amp; live-peer MCAP/TVL ratios, not token launch predictions.</span>
+      <span>Implied values reflect sealed DefiLlama TVL &amp; live-peer ratios (E[V] = V|launch × P(token)), never launch predictions.</span>
       <span id="footer-status"></span>
     </footer>
   </div>
