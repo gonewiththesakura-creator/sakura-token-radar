@@ -21,7 +21,7 @@
     </header>
 
     <section class="audit-strip" id="audit-strip" aria-label="758 Protocol Accounting"></section>
-    <section class="evidence-strip" id="evidence-strip" aria-label="Held-Out Evidence Court"></section>
+    <section class="evidence-strip" id="evidence-strip" aria-label="Dual Validation and Placebo Court"></section>
 
     <section class="controls" id="controls-bar">
       <div class="tabs-slice-row">
@@ -57,6 +57,7 @@
             <option value="Skip">Skip</option>
           </select>
         </label>
+        <button type="button" class="btn" id="export-csv">Export CSV</button>
         <button type="button" class="btn btn-ghost" id="reset-filters">Reset</button>
       </div>
     </section>
@@ -64,12 +65,13 @@
     <main id="main-content"></main>
 
     <footer class="footer">
-      <span>Implied values reflect sealed DefiLlama TVL &amp; live-peer ratios (E[V] = V|launch × P(token)), never launch predictions.</span>
+      <span>Implied values reflect sealed DefiLlama TVL &amp; live-peer ratios (E[V] = V|launch × P(token)); watchlist status means records no token.</span>
       <span id="footer-status"></span>
     </footer>
   </div>
 
   <script src="../data.js"></script>
+  <script src="./model.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

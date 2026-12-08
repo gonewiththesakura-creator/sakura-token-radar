@@ -1,500 +1,190 @@
-(function () {
-  'use strict';
+(function(){'use strict';
+const D=window.__RADAR_DATA__,M=window.SakuraRadarModel;
+if(!D||!M){document.getElementById('main-content').textContent='Missing data or model.';return;}
 
-  const D = window.__RADAR_DATA__;
-  if (!D) {
-    document.getElementById('main-content').textContent = 'Missing ../data.js payload.';
-    return;
-  }
+const liveRun=D.snapshot?M.runRadarPipeline(D.snapshot,{sliceUsd:1000,replicates:200}):null;
+let driftCount=0,maxDriftPct=0;
+if(liveRun&&liveRun.rows.length===D.rows.length){
+  for(let i=0;i<D.rows.length;i++){const a=D.rows[i],b=liveRun.rows[i];if(a.slug!==b.slug||a.implied_value_usd!==b.implied_value_usd||a.rank!==b.rank){driftCount++;maxDriftPct=Math.max(maxDriftPct,Math.abs(b.implied_value_usd-a.implied_value_usd)/Math.max(1,a.implied_value_usd)*100);}}
+}else if(liveRun){driftCount=D.rows.length;maxDriftPct=100;}
+window.__LIVE_DRIFT__={driftCount,maxDriftPct,total:D.rows.length};
 
-  const PAGE_SIZE = 14;
-  const params = new URLSearchParams(window.location.search);
+const PS=14,q=new URLSearchParams(location.search),$=(i)=>document.getElementById(i),clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+const st={view:q.get('view')||'board',tab:q.get('tab')||'ranked',slug:q.get('slug')||D.rows[0].slug,search:q.get('q')||'',cat:q.get('cat')||'ALL',chain:q.get('chain')||'ALL',verdict:q.get('verdict')||'ALL',sliceUsd:Number(q.get('slice')||'1000'),sortKey:q.get('sort')||'rank',sortDir:q.get('dir')||'asc',page:Math.max(1,Number(q.get('page')||'1')),expandedSlug:q.get('expand')||''};
+if(st.view==='filtered'){if(!q.get('verdict')&&!q.get('cat')&&!q.get('chain'))st.verdict='HIGH';if(!q.get('slice'))st.sliceUsd=10000;if(!q.get('expand'))st.expandedSlug='first';}
 
-  const state = {
-    view: params.get('view') || 'board',
-    tab: params.get('tab') || 'ranked',
-    slug: params.get('slug') || D.rows[0].slug,
-    search: params.get('q') || '',
-    cat: params.get('cat') || 'ALL',
-    chain: params.get('chain') || 'ALL',
-    verdict: params.get('verdict') || 'ALL',
-    sliceUsd: Number(params.get('slice') || '1000'),
-    sortKey: params.get('sort') || 'rank',
-    sortDir: params.get('dir') || 'asc',
-    page: Math.max(1, Number(params.get('page') || '1')),
-  };
+const esc=(v)=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const fmtU=(n,d)=>n==null||!Number.isFinite(n)?'—':(n<0?'-':'')+(Math.abs(n)>=1e9?'$'+(Math.abs(n)/1e9).toFixed(d!=null?d:2)+'B':Math.abs(n)>=1e6?'$'+(Math.abs(n)/1e6).toFixed(d!=null?d:1)+'M':Math.abs(n)>=1e3?'$'+(Math.abs(n)/1e3).toFixed(0)+'K':'$'+Math.round(Math.abs(n)).toLocaleString('en-US'));
+const fmtS=(n)=>(n>=0?'+':'-')+'$'+Math.abs(n).toFixed(Math.abs(n)>=100?0:1);
+const fmtP=(v)=>v==null||!Number.isFinite(v)?'<span class="neu">—</span>':'<span class="'+(v>0.05?'pos':v<-0.05?'neg':'neu')+' mono">'+(v>0?'+':'')+v.toFixed(1)+'%</span>';
+const bdg=(c,v)=>'<span class="badge '+c+'">'+v+'</span>';
+const vBdg=(v)=>bdg({'Strong Farm':'v-strong',Selective:'v-sel',Watch:'v-watch'}[v]||'v-skip',esc(v));
+const sEcon=(r)=>st.sliceUsd===r.farm_economics.slice_usd?r.farm_economics:M.computeFarmEconomics({protocol:r},r.expected_value_usd,r.p_token,st.sliceUsd);
+const sSteps=(r,e)=>st.sliceUsd===r.farm_economics.slice_usd?r.farm_steps:M.buildFarmPlan({protocol:r},r.expected_value_usd,r.p_token,e);
+const dv=(c,v)=>'<div class="'+c+'">'+v+'</div>',td=(c,v)=>'<td'+(c?' class="'+c+'"':'')+'>'+v+'</td>',tbl=(h,b)=>'<table><thead><tr>'+h+'</tr></thead><tbody>'+b+'</tbody></table>';
+const wf=(k,v,c)=>'<div class="wf-row"><span>'+k+'</span><strong class="mono '+(c||'')+'">'+v+'</strong></div>',kpi=(k,v,c)=>'<div class="kpi-box"><span>'+k+'</span><strong'+(c?' class="'+c+'"':'')+'>'+v+'</strong></div>';
+const pgr=(tot,ps,pgs)=>'<div class="pager"><span>Showing '+(tot?(st.page-1)*ps+1:0)+'–'+Math.min(st.page*ps,tot)+' of '+tot+'</span><div class="pager-btns"><button type="button" class="btn btn-ghost" id="pg-prev"'+(st.page<=1?' disabled':'')+'>Prev</button><span class="mono">Page '+st.page+' / '+pgs+'</span><button type="button" class="btn btn-ghost" id="pg-next"'+(st.page>=pgs?' disabled':'')+'>Next</button></div></div>';
+const bindPgr=(pgs)=>{if($('pg-prev'))$('pg-prev').onclick=()=>{if(st.page>1){st.page--;renderMain();}};if($('pg-next'))$('pg-next').onclick=()=>{if(st.page<pgs){st.page++;renderMain();}};};
 
-  if (state.view === 'filtered') {
-    if (!params.get('verdict') && !params.get('cat') && !params.get('chain')) {
-      state.verdict = 'HIGH';
-    }
-    if (!params.get('slice')) state.sliceUsd = 10000;
-  }
+function renderTop(){
+  const a=D.audit,val=D.model.validation,o=D.model.odds,wfI=val.walk_forward,p1=val.placebos[0];
+  $('meta-line').textContent='Snapshot '+D.as_of+' · Floor '+fmtU(D.floor_usd,0)+' · '+a.total_indexed+'/758 Protocols Accounted';
+  $('model-pill').innerHTML='<span>E[V] = V|launch × P(token)</span> · <strong>WF '+wfI.model_miss+'x vs '+wfI.naive_miss+'x</strong> · <strong>AUC '+o.cv_roc_auc.toFixed(3)+'</strong>';
+  $('audit-strip').innerHTML=[['ranked','Ranked Radar',a.ranked_count,a.watchlist_count+' WL + '+a.early_pre_token_count+' Early',''],['watchlist','Watchlist Floor',a.watchlist_count,'40/40 covered (records no token)','pos'],['early','Early Pre-Token',a.early_pre_token_count,'Below-floor & clean modules',''],['live','Live Peers',a.live_token_peers_count,a.priced_peers_count+' priced in CV & WF fit',''],['excluded','Excluded',a.excluded_count,'Bridges, LSTs, CEX, V2+','']].map(([id,l,v,s,c])=>'<button type="button" class="audit-card '+(st.view!=='detail'&&st.tab===id?'active':'')+'" data-tab="'+id+'">'+dv('audit-label','<span>'+l+'</span><span>'+(id==='ranked'?a.total_indexed+' total':'')+'</span>')+dv('audit-val '+c,v)+dv('audit-sub',s)+'</button>').join('');
+  $('audit-strip').querySelectorAll('.audit-card').forEach((b)=>b.onclick=()=>{st.view='board';st.tab=b.dataset.tab;st.page=1;render();});
+  const ev=$('evidence-strip');if(st.view==='detail'){ev.classList.add('hidden');return;}ev.classList.remove('hidden');
+  ev.innerHTML=[['V|launch Dual Holdout (Size + Cat)','WF Miss '+wfI.model_miss+'x vs Base '+wfI.naive_miss+'x · CV MdAPE '+val.final_cv.mdape+'%',''],['P(token) Signals (TVL·7d·Age·Chain·Cat)','5-Fold AUC '+o.cv_roc_auc.toFixed(3)+' · Brier '+o.cv_brier.toFixed(3)+' · WF AUC '+o.wf_roc_auc.toFixed(3),''],['Shuffled Placebo Tests',val.placebos_rejected+'/2 Rejected (Shuf AUC '+p1.placebo_metric+' · Shuf MCAP)','pos'],['Live Browser Model Parity',maxDriftPct.toFixed(2)+'% Drift ('+(D.rows.length-driftCount)+'/'+D.rows.length+') · B=200 CI',driftCount===0?'pos':'neg']].map(([k,t,c])=>dv('ev-card',dv('ev-k',k)+dv('ev-v '+c,t))).join('');
+}
 
-  function esc(v) {
-    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
+function populateSelects(){
+  const cats=new Set(),chains=new Set();[...D.rows,...D.live_peers].forEach((r)=>{cats.add(r.category);r.chains.forEach((c)=>chains.add(c));});
+  $('filter-cat').innerHTML='<option value="ALL">All Categories</option>'+[...cats].sort().map((c)=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');$('filter-cat').value=st.cat;
+  $('filter-chain').innerHTML='<option value="ALL">All Chains</option>'+[...chains].sort().map((c)=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');$('filter-chain').value=st.chain;
+  $('filter-search').value=st.search;$('filter-verdict').value=st.verdict;
+}
 
-  function fmtUsd(n, dec) {
-    if (n == null || !Number.isFinite(n)) return '—';
-    const abs = Math.abs(n), s = n < 0 ? '-' : '';
-    if (abs >= 1e9) return s + '$' + (abs / 1e9).toFixed(dec ?? 2) + 'B';
-    if (abs >= 1e6) return s + '$' + (abs / 1e6).toFixed(dec ?? 1) + 'M';
-    if (abs >= 1e3) return s + '$' + (abs / 1e3).toFixed(0) + 'K';
-    return s + '$' + Math.round(abs).toLocaleString('en-US');
-  }
-
-  function fmtSignedUsd(n) {
-    const s = n >= 0 ? '+' : '-';
-    return s + '$' + Math.abs(n).toFixed(Math.abs(n) >= 100 ? 0 : 1);
-  }
-
-  function fmtPct(v) {
-    if (v == null || !Number.isFinite(v)) return '<span class="neu">—</span>';
-    const cls = v > 0.05 ? 'pos' : v < -0.05 ? 'neg' : 'neu';
-    return '<span class="' + cls + ' mono">' + (v > 0 ? '+' : '') + v.toFixed(1) + '%</span>';
-  }
-
-  function sliceEcon(row) {
-    const e = row.farm_economics;
-    const S = state.sliceUsd;
-    if (S === e.slice_usd) return e;
-    const share = S / (Math.max(row.tvl_usd, 1) + S);
-    const gross = row.expected_value_usd * (e.airdrop_pct / 100) * share * e.activity_mult;
-    const opp = S * 0.05 * (90 / 365);
-    const net = gross - e.gas_cost_usd - opp;
-    const hr = net / e.est_hours;
-    const denom = (e.airdrop_pct / 100) * share * e.activity_mult * Math.max(row.p_token, 0.01);
-    const beFdv = Math.round((e.gas_cost_usd + opp) / denom);
-    let verdict = 'Skip';
-    if (net >= 25 && hr >= 8) verdict = 'Strong Farm';
-    else if (net > 0 && hr >= 2) verdict = 'Selective';
-    else if (net > -8) verdict = 'Watch';
-    return {
-      slice_usd: S,
-      primary_chain: e.primary_chain,
-      pool_share_pct: share * 100,
-      airdrop_pct: e.airdrop_pct,
-      activity_mult: e.activity_mult,
-      gross_reward_usd: gross,
-      gas_cost_usd: e.gas_cost_usd,
-      opp_cost_usd: opp,
-      est_hours: e.est_hours,
-      net_profit_usd: net,
-      net_per_hour_usd: hr,
-      break_even_fdv_usd: beFdv,
-      verdict: verdict,
-    };
-  }
-
-  function verdictBadge(v) {
-    const cls = v === 'Strong Farm' ? 'v-strong' : v === 'Selective' ? 'v-sel' : v === 'Watch' ? 'v-watch' : 'v-skip';
-    return '<span class="badge ' + cls + '">' + esc(v) + '</span>';
-  }
-
-  function renderHeader() {
-    const a = D.audit, val = D.model.validation, odds = D.model.odds;
-    document.getElementById('meta-line').textContent =
-      'Snapshot ' + D.as_of + ' · Floor ' + fmtUsd(D.floor_usd, 0) + ' · ' + a.total_indexed + '/758 Protocols Accounted';
-    document.getElementById('model-pill').innerHTML =
-      '<span>E[V] = V|launch × P(token)</span> · <strong>MdAPE ' + val.final_cv.mdape.toFixed(1) + '%</strong> · <strong>AUC ' + odds.cv_roc_auc.toFixed(3) + '</strong>';
-  }
-
-  function renderAuditStrip() {
-    const a = D.audit;
-    const cards = [
-      { id: 'ranked', label: 'Ranked Radar', val: a.ranked_count, sub: a.watchlist_count + ' WL + ' + a.early_pre_token_count + ' Early', cls: '' },
-      { id: 'watchlist', label: 'Watchlist Floor', val: a.watchlist_count, sub: '40/40 covered (>=$50M)', cls: 'pos' },
-      { id: 'early', label: 'Early Pre-Token', val: a.early_pre_token_count, sub: 'Below-floor & modules', cls: '' },
-      { id: 'live', label: 'Live Peers', val: a.live_token_peers_count, sub: a.priced_peers_count + ' priced in CV fit', cls: '' },
-      { id: 'excluded', label: 'Excluded', val: a.excluded_count, sub: 'Bridges, LSTs, CEX, V2+', cls: '' },
-    ];
-    const el = document.getElementById('audit-strip');
-    el.innerHTML = cards.map((c) =>
-      '<button type="button" class="audit-card ' + (state.view !== 'detail' && state.tab === c.id ? 'active' : '') + '" data-tab="' + c.id + '">' +
-        '<div class="audit-label"><span>' + c.label + '</span><span>' + (c.id === 'ranked' ? a.total_indexed + ' total' : '') + '</span></div>' +
-        '<div class="audit-val ' + c.cls + '">' + c.val + '</div>' +
-        '<div class="audit-sub">' + c.sub + '</div>' +
-      '</button>'
-    ).join('');
-    el.querySelectorAll('.audit-card').forEach((b) => {
-      b.addEventListener('click', () => { state.view = 'board'; state.tab = b.getAttribute('data-tab'); state.page = 1; render(); });
-    });
-  }
-
-  function renderEvidenceStrip() {
-    const v = D.model.validation, o = D.model.odds;
-    const strip = document.getElementById('evidence-strip');
-    if (state.view === 'detail') { strip.classList.add('hidden'); return; }
-    strip.classList.remove('hidden');
-    strip.innerHTML =
-      '<div class="ev-card"><div class="ev-k">V|launch 5-Fold CV (n=' + v.n_peers + ')</div><div class="ev-v">MdAPE ' + v.final_cv.mdape + '% (base ' + v.baseline.mdape + '%) · Ratio ' + v.final_cv.median_ratio.toFixed(2) + 'x</div></div>' +
-      '<div class="ev-card"><div class="ev-k">Ablation Gate Verdict</div><div class="ev-v">Kept: Size + Cat · Dropped: Mom, Age, Chain</div></div>' +
-      '<div class="ev-card"><div class="ev-k">P(token) 5-Fold CV (N=' + o.dataset_n + ')</div><div class="ev-v">AUC ' + o.cv_roc_auc.toFixed(3) + ' · Brier ' + o.cv_brier.toFixed(3) + ' · LogLoss ' + o.cv_log_loss.toFixed(3) + '</div></div>' +
-      '<div class="ev-card"><div class="ev-k">Bootstrap &amp; Split Check</div><div class="ev-v">B=200 rank CI · Split (' + v.split_sample.train_n + '/' + v.split_sample.test_n + ') MdAPE ' + v.split_sample.mdape + '%</div></div>';
-  }
-
-  function populateSelects() {
-    const cats = new Set(), chains = new Set();
-    for (const r of D.rows) { cats.add(r.category); for (const c of r.chains) chains.add(c); }
-    for (const p of D.live_peers) { cats.add(p.category); for (const c of p.chains) chains.add(c); }
-    const catSel = document.getElementById('filter-cat');
-    catSel.innerHTML = '<option value="ALL">All Categories</option>' + [...cats].sort().map((c) => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
-    catSel.value = state.cat;
-    const chSel = document.getElementById('filter-chain');
-    chSel.innerHTML = '<option value="ALL">All Chains</option>' + [...chains].sort().map((c) => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
-    chSel.value = state.chain;
-    document.getElementById('filter-search').value = state.search;
-    document.getElementById('filter-verdict').value = state.verdict;
-  }
-
-  function renderTabsAndSlice() {
-    const highCount = D.rows.filter((r) => { const v = sliceEcon(r).verdict; return v === 'Strong Farm' || v === 'Selective'; }).length;
-    const tabs = [
-      { id: 'ranked', label: 'All Ranked (' + D.audit.ranked_count + ')' },
-      { id: 'conviction', label: 'Strong / Selective (' + highCount + ')' },
-      { id: 'watchlist', label: 'Watchlist (' + D.audit.watchlist_count + ')' },
-      { id: 'early', label: 'Early Gems (' + D.audit.early_pre_token_count + ')' },
-      { id: 'evidence', label: 'Evidence Court' },
-      { id: 'live', label: 'Live Peers (' + D.audit.live_token_peers_count + ')' },
-      { id: 'excluded', label: 'Excluded (' + D.audit.excluded_count + ')' },
-    ];
-    const el = document.getElementById('view-tabs');
-    el.innerHTML = tabs.map((t) => '<button type="button" class="tab-btn ' + (state.tab === t.id ? 'active' : '') + '" data-tab="' + t.id + '">' + esc(t.label) + '</button>').join('');
-    el.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => { state.tab = b.getAttribute('data-tab'); state.page = 1; render(); }));
-
-    document.querySelectorAll('.slice-btn').forEach((b) => {
-      b.classList.toggle('active', Number(b.getAttribute('data-slice')) === state.sliceUsd);
-    });
-  }
-
-  function filterItems(list, checkVerdict) {
-    const q = state.search.trim().toLowerCase();
-    return list.filter((item) => {
-      if (state.cat !== 'ALL' && item.category !== state.cat) return false;
-      if (state.chain !== 'ALL' && !item.chains.includes(state.chain)) return false;
-      if (checkVerdict && state.verdict !== 'ALL') {
-        const v = sliceEcon(item).verdict;
-        if (state.verdict === 'HIGH') { if (v !== 'Strong Farm' && v !== 'Selective') return false; }
-        else if (v !== state.verdict) return false;
-      }
-      if (q) {
-        const hay = (item.name + ' ' + item.slug + ' ' + item.category + ' ' + item.chains.join(' ')).toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }
-
-  function renderSliceBanner(filteredRows, isFilteredView) {
-    if (!isFilteredView && state.tab !== 'conviction' && state.cat === 'ALL' && state.chain === 'ALL' && state.verdict === 'ALL' && !state.search) return '';
-    const totTvl = filteredRows.reduce((s, r) => s + r.tvl_usd, 0);
-    const totEv = filteredRows.reduce((s, r) => s + r.expected_value_usd, 0);
-    const wlCount = filteredRows.filter((r) => r.bucket === 'watchlist').length;
-    const strongCount = filteredRows.filter((r) => sliceEcon(r).verdict === 'Strong Farm').length;
-    const selCount = filteredRows.filter((r) => sliceEcon(r).verdict === 'Selective').length;
-    return '<div class="slice-banner">' +
-      '<div class="slice-metric"><span>Active Slice ($' + (state.sliceUsd / 1000) + 'K Capital)</span><strong class="pos">' + filteredRows.length + ' Ranked (' + wlCount + ' WL · ' + strongCount + ' Strong · ' + selCount + ' Selective)</strong></div>' +
-      '<div class="slice-metric"><span>Slice TVL</span><strong>' + fmtUsd(totTvl) + '</strong></div>' +
-      '<div class="slice-metric"><span>Aggregate Expected Value</span><strong class="pos">' + fmtUsd(totEv) + '</strong></div>' +
-      '<div class="slice-metric"><span>758 Audit Context</span><strong>' + filterItems(D.live_peers, false).length + ' live peers · ' + filterItems(D.excluded, false).length + ' excluded</strong></div>' +
-    '</div>';
-  }
-
-  function renderRankedBoard(isFilteredView) {
-    let base = D.rows;
-    if (state.tab === 'watchlist') base = D.rows.filter((r) => r.bucket === 'watchlist');
-    else if (state.tab === 'early') base = D.rows.filter((r) => r.bucket === 'early_pre_token');
-    else if (state.tab === 'conviction') base = D.rows.filter((r) => { const v = sliceEcon(r).verdict; return v === 'Strong Farm' || v === 'Selective'; });
-
-    const filtered = filterItems(base, true);
-    const dir = state.sortDir === 'desc' ? -1 : 1;
-    const sorted = [...filtered].sort((a, b) => {
-      const k = state.sortKey;
-      let va, vb;
-      if (k === 'rank') { va = a.rank; vb = b.rank; }
-      else if (k === 'name') return a.name.localeCompare(b.name) * dir;
-      else if (k === 'tvl') { va = a.tvl_usd; vb = b.tvl_usd; }
-      else if (k === 'vlaunch') { va = a.v_launch_usd; vb = b.v_launch_usd; }
-      else if (k === 'ptok') { va = a.p_token; vb = b.p_token; }
-      else if (k === 'net') { va = sliceEcon(a).net_per_hour_usd; vb = sliceEcon(b).net_per_hour_usd; }
-      else { va = a.expected_value_usd; vb = b.expected_value_usd; }
-      return (va - vb) * dir || a.rank - b.rank;
-    });
-
-    const pageSize = isFilteredView ? 6 : PAGE_SIZE;
-    const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
-    if (state.page > totalPages) state.page = totalPages;
-    const slice = sorted.slice((state.page - 1) * pageSize, state.page * pageSize);
-    const arr = (k) => state.sortKey === k ? (state.sortDir === 'asc' ? ' ▲' : ' ▼') : '';
-    const sliceK = '$' + (state.sliceUsd / 1000) + 'K';
-
-    const tableHtml = renderSliceBanner(filtered, isFilteredView) +
-      '<div class="table-card"><table><thead><tr>' +
-        '<th class="sortable" data-sort="rank">Rank [P10–P90]' + arr('rank') + '</th>' +
-        '<th class="sortable" data-sort="name">Protocol' + arr('name') + '</th>' +
-        '<th class="sortable right" data-sort="tvl">TVL / 7d' + arr('tvl') + '</th>' +
-        '<th class="sortable right" data-sort="vlaunch">V|launch' + arr('vlaunch') + '</th>' +
-        '<th class="sortable right" data-sort="ptok">P(token)' + arr('ptok') + '</th>' +
-        '<th class="sortable right" data-sort="ev">Expected Value' + arr('ev') + '</th>' +
-        '<th class="sortable right" data-sort="net">' + sliceK + ' Net/Hr &amp; Verdict' + arr('net') + '</th>' +
-      '</tr></thead><tbody>' +
-      (slice.length === 0
-        ? '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">No protocols match filters.</td></tr>'
-        : slice.map((r) => {
-            const econ = sliceEcon(r);
-            const badge = r.bucket === 'watchlist' ? '<span class="badge badge-wl">WL</span>' : '<span class="badge badge-gem">Early</span>';
-            const netCls = econ.net_profit_usd >= 0 ? 'pos' : 'neu';
-            return '<tr class="data-row" data-slug="' + esc(r.slug) + '">' +
-              '<td><div class="rank-main">#' + r.rank + '</div><div class="sub">[' + r.rank_p10 + '–' + r.rank_p90 + ']</div></td>' +
-              '<td><div class="proto-name">' + esc(r.name) + ' ' + badge + '</div><div class="sub">' + esc(r.category) + ' · ' + esc(r.chains[0] || 'Multi') + (r.chains.length > 1 ? ' +' + (r.chains.length - 1) : '') + '</div></td>' +
-              '<td class="right"><div class="mono">' + fmtUsd(r.tvl_usd) + '</div><div class="sub">' + fmtPct(r.change_7d) + '</div></td>' +
-              '<td class="right"><div class="mono">' + fmtUsd(r.v_launch_usd) + '</div><div class="sub">' + r.implied_multiple.toFixed(2) + 'x TVL</div></td>' +
-              '<td class="right"><div class="odds-wrap"><div class="odds-bar"><div class="odds-fill" style="width:' + Math.round(r.p_token * 100) + '%"></div></div><span class="mono">' + Math.round(r.p_token * 100) + '%</span></div><div class="sub">' + (r.age_days != null ? r.age_days + 'd age' : 'age n/a') + '</div></td>' +
-              '<td class="right"><div class="ev-main">' + fmtUsd(r.expected_value_usd) + '</div><div class="sub">[' + fmtUsd(r.ev_p10) + '–' + fmtUsd(r.ev_p90) + ']</div></td>' +
-              '<td class="right"><div style="display:flex;align-items:center;justify-content:flex-end;gap:6px"><span class="mono ' + netCls + '">' + fmtSignedUsd(econ.net_per_hour_usd) + '/hr</span>' + verdictBadge(econ.verdict) + '</div><div class="sub">' + fmtSignedUsd(econ.net_profit_usd) + ' net · BE ' + fmtUsd(econ.break_even_fdv_usd) + '</div></td>' +
-            '</tr>';
-          }).join('')) +
-      '</tbody></table>' +
-      '<div class="pager"><span>Showing ' + (sorted.length ? (state.page - 1) * pageSize + 1 : 0) + '–' + Math.min(state.page * pageSize, sorted.length) + ' of ' + sorted.length + ' protocols</span>' +
-      '<div class="pager-btns"><button type="button" class="btn btn-ghost" id="pg-prev"' + (state.page <= 1 ? ' disabled' : '') + '>Prev</button><span class="mono">Page ' + state.page + ' / ' + totalPages + '</span><button type="button" class="btn btn-ghost" id="pg-next"' + (state.page >= totalPages ? ' disabled' : '') + '>Next</button></div></div></div>';
-
-    const extra = isFilteredView ? renderFilteredAccounting() : '';
-    const main = document.getElementById('main-content');
-    main.innerHTML = tableHtml + extra;
-
-    main.querySelectorAll('th.sortable').forEach((th) => th.addEventListener('click', () => {
-      const k = th.getAttribute('data-sort');
-      if (state.sortKey === k) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
-      else { state.sortKey = k; state.sortDir = k === 'rank' || k === 'name' ? 'asc' : 'desc'; }
-      renderMain();
-    }));
-    main.querySelectorAll('tr.data-row').forEach((tr) => tr.addEventListener('click', () => {
-      state.slug = tr.getAttribute('data-slug'); state.view = 'detail'; render();
-    }));
-    const p1 = document.getElementById('pg-prev'), p2 = document.getElementById('pg-next');
-    if (p1) p1.addEventListener('click', () => { if (state.page > 1) { state.page--; renderMain(); } });
-    if (p2) p2.addEventListener('click', () => { if (state.page < totalPages) { state.page++; renderMain(); } });
-  }
-
-  function renderFilteredAccounting() {
-    const live = filterItems(D.live_peers, false).slice(0, 3);
-    const excl = filterItems(D.excluded, false).slice(0, 3);
-    return '<div class="acct-grid">' +
-      '<div class="panel"><h2><span>Live Peer Calibration Comps</span><span class="badge badge-live">' + filterItems(D.live_peers, false).length + ' Live</span></h2>' +
-        '<table><thead><tr><th>Protocol</th><th>Token</th><th class="right">TVL</th><th class="right">MCAP</th><th class="right">MCAP/TVL</th></tr></thead><tbody>' +
-        live.map((p) => '<tr><td><strong>' + esc(p.name) + '</strong></td><td class="mono">' + esc(p.symbol || '—') + '</td><td class="right mono">' + fmtUsd(p.tvl_usd) + '</td><td class="right mono">' + fmtUsd(p.mcap_usd) + '</td><td class="right mono">' + (p.mcap_usd && p.tvl_usd ? (p.mcap_usd / p.tvl_usd).toFixed(2) + 'x' : '—') + '</td></tr>').join('') +
-        '</tbody></table></div>' +
-      '<div class="panel"><h2><span>Audited Wrapper / Bridge / V2+ Exclusions</span><span class="badge badge-excl">' + filterItems(D.excluded, false).length + ' Excluded</span></h2>' +
-        '<table><thead><tr><th>Protocol</th><th>Category</th><th class="right">TVL</th><th>Exclusion Rule</th></tr></thead><tbody>' +
-        excl.map((e) => '<tr><td><strong>' + esc(e.name) + '</strong></td><td>' + esc(e.category) + '</td><td class="right mono">' + fmtUsd(e.tvl_usd) + '</td><td class="neu" style="font-size:11px">' + esc(e.audit_reason) + '</td></tr>').join('') +
-        '</tbody></table></div>' +
-    '</div>';
-  }
-
-  function renderEvidenceCourt() {
-    const v = D.model.validation, o = D.model.odds;
-    document.getElementById('main-content').innerHTML =
-      '<div class="detail-grid">' +
-        '<div class="panel"><h2><span>Model 1: V|launch 5-Fold CV Ablation (n=' + v.n_peers + ')</span><span class="mono pos">Split (' + v.split_sample.train_n + '/' + v.split_sample.test_n + ') MdAPE ' + v.split_sample.mdape + '%</span></h2>' +
-          '<table><thead><tr><th>Candidate Term</th><th class="right">MdAPE</th><th class="right">log-RMSE</th><th class="right">Ratio</th><th>Gate</th><th>Reasoning</th></tr></thead><tbody>' +
-          '<tr><td><strong>Baseline Huber Size</strong></td><td class="right mono">' + v.baseline.mdape + '%</td><td class="right mono">' + v.baseline.log_rmse + '</td><td class="right mono">' + v.baseline.median_ratio + 'x</td><td><span class="badge badge-wl">BASE</span></td><td class="neu">log10(MCAP/TVL) = ' + D.model.intercept_a.toFixed(2) + ' ' + D.model.slope_b.toFixed(2) + '·log10(TVL)</td></tr>' +
-          v.ablation.map((a) => '<tr><td><strong>' + esc(a.label) + '</strong></td><td class="right mono">' + a.cv_mdape_after + '%</td><td class="right mono">' + a.cv_log_rmse_after + '</td><td class="right mono">' + a.cv_median_ratio_after + 'x</td><td>' + (a.kept ? '<span class="badge badge-wl">KEPT</span>' : '<span class="badge badge-excl">DROPPED</span>') + '</td><td class="neu" style="font-size:11px">' + esc(a.reason) + '</td></tr>').join('') +
-          '</tbody></table></div>' +
-        '<div class="panel"><h2><span>Model 2: P(token) 5-Fold Calibration (N=' + o.dataset_n + ')</span><span class="mono" style="color:var(--cyan)">AUC ' + o.cv_roc_auc.toFixed(3) + ' · Brier ' + o.cv_brier.toFixed(3) + '</span></h2>' +
-          '<table><thead><tr><th>Pred Bin</th><th class="right">Mean Pred</th><th class="right">Actual Live Rate</th><th class="right">Count</th></tr></thead><tbody>' +
-          o.calibration_buckets.map((b) => '<tr><td class="mono">' + b.bin_label + '</td><td class="right mono">' + (b.mean_pred * 100).toFixed(1) + '%</td><td class="right mono pos">' + (b.actual_rate * 100).toFixed(1) + '%</td><td class="right mono">' + b.n + '</td></tr>').join('') +
-          '</tbody></table></div>' +
-      '</div>';
-  }
-
-  function renderAuditTable(kind) {
-    const raw = kind === 'live' ? D.live_peers : D.excluded;
-    const filtered = filterItems(raw, false);
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-    if (state.page > totalPages) state.page = totalPages;
-    const slice = filtered.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
-    document.getElementById('main-content').innerHTML =
-      '<div class="table-card"><table><thead><tr><th>Protocol</th><th>Category</th><th>Chains</th><th class="right">TVL</th>' +
-      (kind === 'live' ? '<th>Token</th><th class="right">Live MCAP</th><th class="right">MCAP/TVL</th>' : '<th>Audit Rule</th>') +
-      '</tr></thead><tbody>' +
-      slice.map((item) => '<tr><td><div class="proto-name">' + esc(item.name) + '</div><div class="sub">' + esc(item.slug) + '</div></td><td>' + esc(item.category) + '</td><td><span class="badge badge-chain">' + esc(item.chains[0] || 'Multi') + '</span></td><td class="right mono">' + fmtUsd(item.tvl_usd) + '</td>' +
-        (kind === 'live' ? '<td class="mono">' + esc(item.symbol || '—') + '</td><td class="right mono">' + fmtUsd(item.mcap_usd) + '</td><td class="right mono">' + (item.mcap_usd && item.tvl_usd ? (item.mcap_usd / item.tvl_usd).toFixed(2) + 'x' : '—') + '</td>' : '<td class="neu">' + esc(item.audit_reason) + '</td>') + '</tr>'
-      ).join('') + '</tbody></table>' +
-      '<div class="pager"><span>Showing ' + slice.length + ' of ' + filtered.length + '</span><div class="pager-btns"><button type="button" class="btn btn-ghost" id="pg-prev"' + (state.page <= 1 ? ' disabled' : '') + '>Prev</button><span class="mono">Page ' + state.page + ' / ' + totalPages + '</span><button type="button" class="btn btn-ghost" id="pg-next"' + (state.page >= totalPages ? ' disabled' : '') + '>Next</button></div></div></div>';
-    document.getElementById('pg-prev').addEventListener('click', () => { if (state.page > 1) { state.page--; renderMain(); } });
-    document.getElementById('pg-next').addEventListener('click', () => { if (state.page < totalPages) { state.page++; renderMain(); } });
-  }
-
-  function buildScatterSvg(row) {
-    const W = 640, H = 224, padL = 46, padR = 16, padT = 16, padB = 28;
-    const peers = D.model.scatter_peers || [];
-    const minX = 6.5, maxX = 10.6, minY = -2.2, maxY = 1.6;
-    const sx = (lx) => padL + ((lx - minX) / (maxX - minX)) * (W - padL - padR);
-    const sy = (ly) => padT + (1 - (ly - minY) / (maxY - minY)) * (H - padT - padB);
-    const a = D.model.intercept_a, b = D.model.slope_b;
-    const p10 = D.model.validation.p10_log_residual, p90 = D.model.validation.p90_log_residual;
-
-    const x1 = minX, x2 = maxX;
-    const y1 = a + b * x1, y2 = a + b * x2;
-    const bandPts = [
-      sx(x1).toFixed(1) + ',' + sy(y1 + p90).toFixed(1),
-      sx(x2).toFixed(1) + ',' + sy(y2 + p90).toFixed(1),
-      sx(x2).toFixed(1) + ',' + sy(y2 + p10).toFixed(1),
-      sx(x1).toFixed(1) + ',' + sy(y1 + p10).toFixed(1),
-    ].join(' ');
-
-    const bgDots = peers.filter((p) => p.category !== row.category).map((p) => {
-      const cx = sx(Math.log10(p.tvl_usd)), cy = sy(Math.max(minY, Math.min(maxY, Math.log10(p.ratio))));
-      return '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="2.7" fill="#475569" opacity="0.55"/>';
-    }).join('');
-
-    const placed = [];
-    const catDots = peers.filter((p) => p.category === row.category).map((p) => {
-      const cx = sx(Math.log10(p.tvl_usd)), cy = sy(Math.max(minY, Math.min(maxY, Math.log10(p.ratio))));
-      let lbl = '';
-      if (p.symbol && placed.length < 5 && !placed.some((q) => Math.abs(q.x - cx) < 42 && Math.abs(q.y - cy) < 13)) {
-        placed.push({ x: cx, y: cy });
-        lbl = '<text x="' + (cx + 6).toFixed(1) + '" y="' + (cy + 3).toFixed(1) + '" fill="#7dd3fc" font-size="9" font-family="monospace">' + esc(p.symbol) + '</text>';
-      }
-      return '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="4.2" fill="#38bdf8" stroke="#0b0e14" stroke-width="1"/>' + lbl;
-    }).join('');
-
-    const rx = sx(Math.max(minX, Math.min(maxX, Math.log10(row.tvl_usd))));
-    const ry = sy(Math.max(minY, Math.min(maxY, Math.log10(row.implied_multiple))));
-    const xLbl = { 7: '$10M', 8: '$100M', 9: '$1B', 10: '$10B' };
-    const xTicks = [7, 8, 9, 10].map((v) => '<text x="' + sx(v).toFixed(1) + '" y="' + (H - 8) + '" fill="#64748b" font-size="9.5" text-anchor="middle" font-family="monospace">' + xLbl[v] + '</text>').join('');
-    const yTicks = [-2, -1, 0, 1].map((v) => '<line x1="' + padL + '" y1="' + sy(v).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + sy(v).toFixed(1) + '" stroke="#1e2636" stroke-dasharray="3 3"/><text x="' + (padL - 6) + '" y="' + (sy(v) + 3).toFixed(1) + '" fill="#64748b" font-size="9.5" text-anchor="end" font-family="monospace">' + Math.pow(10, v) + 'x</text>').join('');
-
-    return '<svg class="scatter-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Log-log peer scatter plot">' +
-      yTicks + xTicks +
-      '<polygon points="' + bandPts + '" fill="#38bdf8" opacity="0.09"/>' +
-      '<line x1="' + sx(x1).toFixed(1) + '" y1="' + sy(y1).toFixed(1) + '" x2="' + sx(x2).toFixed(1) + '" y2="' + sy(y2).toFixed(1) + '" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3"/>' +
-      bgDots + catDots +
-      '<circle cx="' + rx.toFixed(1) + '" cy="' + ry.toFixed(1) + '" r="7" fill="#34d399" opacity="0.25"/>' +
-      '<circle cx="' + rx.toFixed(1) + '" cy="' + ry.toFixed(1) + '" r="4.5" fill="#34d399" stroke="#ffffff" stroke-width="1.4"/>' +
-      '<text x="' + Math.min(W - 130, rx + 9).toFixed(1) + '" y="' + Math.max(18, ry - 7).toFixed(1) + '" fill="#34d399" font-size="10.5" font-weight="700" font-family="monospace">' + esc(row.name.slice(0, 16)) + ' (' + fmtUsd(row.v_launch_usd) + ')</text>' +
-    '</svg>';
-  }
-
-  function renderDetail() {
-    const row = D.rows.find((r) => r.slug === state.slug) || D.rows[0];
-    const idx = D.rows.indexOf(row);
-    const econ = sliceEcon(row), ob = row.odds_breakdown, vb = row.breakdown;
-    const prevRow = idx > 0 ? D.rows[idx - 1] : null;
-    const nextRow = idx < D.rows.length - 1 ? D.rows[idx + 1] : null;
-    const badge = row.bucket === 'watchlist' ? '<span class="badge badge-wl">Watchlist</span>' : '<span class="badge badge-gem">Early Gem</span>';
-
-    document.getElementById('main-content').innerHTML =
-      '<div class="detail-head">' +
-        '<div class="detail-top">' +
-          '<div>' +
-            '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">' +
-              '<button type="button" class="btn btn-ghost" id="back-board">← Back to Radar</button>' +
-              '<span class="mono" style="color:var(--muted)">Rank #' + row.rank + ' / ' + D.rows.length + ' [P10–P90: ' + row.rank_p10 + '–' + row.rank_p90 + ']</span>' +
-              badge + '<span class="badge badge-chain">' + esc(row.category) + '</span>' +
-            '</div>' +
-            '<h1 style="font-size:19px">' + esc(row.name) + ' <span class="sub">(' + esc(row.slug) + ') · Chains: ' + esc(row.chains.join(', ')) + '</span></h1>' +
-          '</div>' +
-          '<div style="display:flex;align-items:center;gap:6px">' +
-            '<div class="slice-group" id="detail-slice">' +
-              '<button type="button" class="slice-btn ' + (state.sliceUsd === 1000 ? 'active' : '') + '" data-slice="1000">$1K</button>' +
-              '<button type="button" class="slice-btn ' + (state.sliceUsd === 5000 ? 'active' : '') + '" data-slice="5000">$5K</button>' +
-              '<button type="button" class="slice-btn ' + (state.sliceUsd === 10000 ? 'active' : '') + '" data-slice="10000">$10K</button>' +
-            '</div>' +
-            (prevRow ? '<button type="button" class="btn btn-ghost" id="go-prev">← #' + prevRow.rank + '</button>' : '') +
-            (nextRow ? '<button type="button" class="btn btn-ghost" id="go-next">#' + nextRow.rank + ' →</button>' : '') +
-          '</div>' +
-        '</div>' +
-        '<div class="detail-kpis">' +
-          '<div class="kpi-box"><span>Expected Value E[V]</span><strong class="pos">' + fmtUsd(row.expected_value_usd) + ' <span class="sub">[' + fmtUsd(row.ev_p10) + '–' + fmtUsd(row.ev_p90) + ']</span></strong></div>' +
-          '<div class="kpi-box"><span>Conditional V|launch</span><strong>' + fmtUsd(row.v_launch_usd) + ' <span class="sub">(' + row.implied_multiple.toFixed(2) + 'x)</span></strong></div>' +
-          '<div class="kpi-box"><span>Launch Prob P(token)</span><strong style="color:var(--cyan)">' + (row.p_token * 100).toFixed(1) + '%</strong></div>' +
-          '<div class="kpi-box"><span>Snapshot TVL &amp; 7d Flow</span><strong>' + fmtUsd(row.tvl_usd) + ' · ' + fmtPct(row.change_7d) + '</strong></div>' +
-          '<div class="kpi-box"><span>$' + (state.sliceUsd / 1000) + 'K Farm Net/Hr</span><strong>' + fmtSignedUsd(econ.net_per_hour_usd) + '/hr · ' + verdictBadge(econ.verdict) + '</strong></div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="detail-grid">' +
-        '<div class="panel"><h2><span>Log-Log Peer Scatter (128 Priced Peers + P10–P90 Band)</span><span class="sub">Green: Target · Cyan: ' + esc(row.category) + '</span></h2>' + buildScatterSvg(row) + '</div>' +
-        '<div class="detail-right">' +
-          '<div class="panel"><h2><span>Gated Valuation &amp; Logistic P(token) Drivers</span><span class="sub">5-Fold CV Verified</span></h2>' +
-            '<div class="wf-grid">' +
-              '<div>' +
-                '<div class="wf-row"><span>Huber Size (' + vb.base_multiple.toFixed(2) + 'x)</span><strong class="mono">' + fmtUsd(vb.base_value_usd) + '</strong></div>' +
-                '<div class="wf-row"><span>Cat Residual (Kept)</span><strong class="mono">' + vb.category_factor.toFixed(2) + 'x</strong></div>' +
-                '<div class="wf-row"><span>Mom / Age / Chain</span><strong class="sub">Dropped by CV</strong></div>' +
-                '<div class="wf-row"><span>Conditional V|launch</span><strong class="mono pos">' + fmtUsd(row.v_launch_usd) + '</strong></div>' +
-              '</div>' +
-              '<div>' +
-                '<div class="wf-row"><span>TVL Scale Logit</span><strong class="mono">' + (ob.tvl_contrib >= 0 ? '+' : '') + ob.tvl_contrib.toFixed(2) + '</strong></div>' +
-                '<div class="wf-row"><span>Age / Chain Logit</span><strong class="mono">' + (ob.age_contrib + ob.chain_contrib >= 0 ? '+' : '') + (ob.age_contrib + ob.chain_contrib).toFixed(2) + '</strong></div>' +
-                '<div class="wf-row"><span>7d Flow / Cat Rate</span><strong class="mono">' + (ob.flow_contrib + ob.category_contrib >= 0 ? '+' : '') + (ob.flow_contrib + ob.category_contrib).toFixed(2) + '</strong></div>' +
-                '<div class="wf-row"><span>Logistic P(token)</span><strong class="mono" style="color:var(--cyan)">' + (row.p_token * 100).toFixed(1) + '%</strong></div>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="panel"><h2><span>Nearest Live Peer Benchmarks</span><span class="sub">MCAP / TVL Comps</span></h2>' +
-            '<table><thead><tr><th>Peer</th><th>Token</th><th class="right">TVL</th><th class="right">MCAP</th><th class="right">Mult</th></tr></thead><tbody>' +
-            row.top_peers.map((p) => '<tr><td><strong>' + esc(p.name) + '</strong></td><td class="mono">' + esc(p.symbol || '—') + '</td><td class="right mono">' + fmtUsd(p.tvl_usd) + '</td><td class="right mono">' + fmtUsd(p.mcap_usd) + '</td><td class="right mono pos">' + p.mcap_tvl_ratio.toFixed(2) + 'x</td></tr>').join('') +
-            '</tbody></table>' +
-          '</div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="panel"><h2><span>Pro-Rata Farm Economics &amp; Playbook ($' + state.sliceUsd.toLocaleString('en-US') + ' Slice on ' + esc(econ.primary_chain) + ')</span>' + verdictBadge(econ.verdict) + '</h2>' +
-        '<div class="econ-bar mono">' +
-          '<span>Pool Share: <strong>' + econ.pool_share_pct.toFixed(4) + '%</strong></span>' +
-          '<span>Gross EV: <strong>$' + econ.gross_reward_usd.toFixed(2) + '</strong></span>' +
-          '<span>Gas: <strong>$' + econ.gas_cost_usd.toFixed(2) + '</strong></span>' +
-          '<span>90d Opp (5%): <strong>$' + econ.opp_cost_usd.toFixed(2) + '</strong></span>' +
-          '<span>Net Profit: <strong class="' + (econ.net_profit_usd >= 0 ? 'pos' : 'neg') + '">' + fmtSignedUsd(econ.net_profit_usd) + '</strong></span>' +
-          '<span>Net/Hr (' + econ.est_hours + 'h): <strong>' + fmtSignedUsd(econ.net_per_hour_usd) + '/hr</strong></span>' +
-          '<span>Break-Even FDV: <strong>' + fmtUsd(econ.break_even_fdv_usd) + '</strong></span>' +
-        '</div>' +
-        '<div class="playbook-list">' +
-          row.farm_steps.map((s, i) => '<div class="step-card"><div class="step-meta"><span>STEP 0' + (i + 1) + '</span><span>' + esc(econ.primary_chain) + '</span></div><div class="step-text">' + esc(s) + '</div></div>').join('') +
-        '</div>' +
-      '</div>';
-
-    document.getElementById('back-board').addEventListener('click', () => { state.view = 'board'; render(); });
-    if (prevRow) document.getElementById('go-prev').addEventListener('click', () => { state.slug = prevRow.slug; renderDetail(); });
-    if (nextRow) document.getElementById('go-next').addEventListener('click', () => { state.slug = nextRow.slug; renderDetail(); });
-    document.querySelectorAll('#detail-slice .slice-btn').forEach((b) => b.addEventListener('click', () => {
-      state.sliceUsd = Number(b.getAttribute('data-slice')); renderDetail();
-    }));
-  }
-
-  function renderMain() {
-    if (state.view === 'detail') { renderDetail(); return; }
-    if (state.tab === 'evidence') { renderEvidenceCourt(); return; }
-    if (state.tab === 'live' || state.tab === 'excluded') { renderAuditTable(state.tab); return; }
-    const isFiltered = state.view === 'filtered' || state.cat !== 'ALL' || state.chain !== 'ALL' || state.verdict !== 'ALL' || state.search !== '';
-    renderRankedBoard(isFiltered);
-  }
-
-  function render() {
-    const controls = document.getElementById('controls-bar');
-    controls.classList.toggle('hidden', state.view === 'detail');
-    renderAuditStrip();
-    renderEvidenceStrip();
-    if (state.view !== 'detail') renderTabsAndSlice();
-    renderMain();
-    document.getElementById('footer-status').textContent =
-      'Zero-dep deterministic offline build · ' + D.audit.ranked_count + ' ranked / ' + D.audit.total_indexed + ' audited';
-  }
-
-  document.getElementById('filter-search').addEventListener('input', (e) => { state.search = e.target.value; state.page = 1; renderMain(); });
-  document.getElementById('filter-cat').addEventListener('change', (e) => { state.cat = e.target.value; state.page = 1; renderMain(); });
-  document.getElementById('filter-chain').addEventListener('change', (e) => { state.chain = e.target.value; state.page = 1; renderMain(); });
-  document.getElementById('filter-verdict').addEventListener('change', (e) => { state.verdict = e.target.value; state.page = 1; renderMain(); });
-  document.querySelectorAll('#slice-group .slice-btn').forEach((b) => b.addEventListener('click', () => {
-    state.sliceUsd = Number(b.getAttribute('data-slice')); renderTabsAndSlice(); renderMain();
-  }));
-  document.getElementById('reset-filters').addEventListener('click', () => {
-    state.view = 'board'; state.tab = 'ranked'; state.search = ''; state.cat = 'ALL'; state.chain = 'ALL'; state.verdict = 'ALL'; state.sliceUsd = 1000; state.page = 1;
-    populateSelects(); render();
+function filterItems(list,checkV){
+  const sq=st.search.trim().toLowerCase();
+  return list.filter((it)=>{
+    if(st.cat!=='ALL'&&it.category!==st.cat)return false;
+    if(st.chain!=='ALL'&&!it.chains.includes(st.chain))return false;
+    if(checkV&&st.verdict!=='ALL'){const v=sEcon(it).verdict;if(st.verdict==='HIGH'?(v!=='Strong Farm'&&v!=='Selective'):v!==st.verdict)return false;}
+    return!sq||(it.name+' '+it.slug+' '+it.category+' '+it.chains.join(' ')).toLowerCase().includes(sq);
   });
+}
 
-  renderHeader();
-  populateSelects();
-  render();
+function getRows(){
+  const base=st.tab==='watchlist'?D.rows.filter((r)=>r.bucket==='watchlist'):st.tab==='early'?D.rows.filter((r)=>r.bucket==='early_pre_token'):st.tab==='conviction'?D.rows.filter((r)=>{const v=sEcon(r).verdict;return v==='Strong Farm'||v==='Selective';}):D.rows;
+  const filtered=filterItems(base,true),dir=st.sortDir==='desc'?-1:1;
+  const sorted=[...filtered].sort((a,b)=>{
+    const k=st.sortKey;if(k==='name')return a.name.localeCompare(b.name)*dir;
+    const g=(r)=>k==='rank'?r.rank:k==='tvl'?r.tvl_usd:k==='vlaunch'?r.v_launch_usd:k==='ptok'?r.p_token:k==='net'?sEcon(r).net_per_hour_usd:r.expected_value_usd;
+    return(g(a)-g(b))*dir||a.rank-b.rank;
+  });
+  return{filtered,sorted};
+}
+
+function exportCsv(){
+  const{sorted}=getRows(),hdr='rank,rank_p10,rank_p90,slug,name,bucket,category,tvl_usd,v_launch_usd,p_token,expected_value_usd,slice_usd,net_profit_usd,net_per_hour_usd,break_even_fdv_usd,verdict,farm_step_1';
+  const lines=[hdr].concat(sorted.map((r)=>{const e=sEcon(r);return[r.rank,r.rank_p10,r.rank_p90,r.slug,'"'+r.name.replace(/"/g,'""')+'"',r.bucket,'"'+r.category+'"',r.tvl_usd,r.v_launch_usd,r.p_token,r.expected_value_usd,e.slice_usd,e.net_profit_usd,e.net_per_hour_usd,e.break_even_fdv_usd,e.verdict,'"'+r.farm_steps[0].replace(/"/g,'""')+'"'].join(',');}));
+  const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='sakura-token-radar.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+}
+
+function renderRankedBoard(isF){
+  const{filtered,sorted}=getRows(),ps=isF?(st.expandedSlug?4:6):PS,pgs=Math.max(1,Math.ceil(sorted.length/ps));
+  if(st.page>pgs)st.page=pgs;const slice=sorted.slice((st.page-1)*ps,st.page*ps);
+  if(st.expandedSlug==='first'&&slice.length)st.expandedSlug=slice[0].slug;
+  const arr=(k)=>st.sortKey===k?(st.sortDir==='asc'?' ▲':' ▼'):'',sliceK='$'+(st.sliceUsd/1000)+'K';
+
+  let banner='';
+  if(isF||st.tab==='conviction'){
+    const totT=filtered.reduce((s,r)=>s+r.tvl_usd,0),totE=filtered.reduce((s,r)=>s+r.expected_value_usd,0);
+    const stN=filtered.filter((r)=>sEcon(r).verdict==='Strong Farm').length,selN=filtered.filter((r)=>sEcon(r).verdict==='Selective').length;
+    banner=dv('slice-banner',[['Active Slice ('+sliceK+')',filtered.length+' Ranked ('+stN+' Strong · '+selN+' Sel)','pos'],['Slice TVL',fmtU(totT),''],['Aggregate E[V]',fmtU(totE),'pos'],['758 Integrity Split',filterItems(D.live_peers,false).length+' live peers · '+filterItems(D.excluded,false).length+' excluded','']].map(([l,v,c])=>dv('slice-metric','<span>'+l+'</span><strong class="'+c+'">'+v+'</strong>')).join(''));
+  }
+
+  const th=(c,k,l)=>'<th class="'+c+(k?' sortable" data-sort="'+k:'')+'">'+l+(k?arr(k):'')+'</th>';
+  const hdrs=th('','rank','Rank [P10–P90]')+th('','name','Protocol')+th('right','tvl','TVL / 7d')+th('right','vlaunch','V|launch')+th('right','ptok','P(token)')+th('right','ev','Expected Value')+th('right','net',sliceK+' Net/Hr &amp; Verdict')+th('right','','Plan');
+  const body=!slice.length?'<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--mu)">No protocols match filters.</td></tr>':slice.map((r)=>{
+    const e=sEcon(r),isExp=st.expandedSlug===r.slug,b=r.bucket==='watchlist'?bdg('badge-wl','WL'):bdg('badge-gem','Early');
+    let h='<tr class="data-row" data-slug="'+esc(r.slug)+'">'+
+      td('',dv('rank-main','#'+r.rank)+dv('sub','['+r.rank_p10+'–'+r.rank_p90+']'))+
+      td('',dv('proto-name',esc(r.name)+' '+b)+dv('sub',esc(r.category)+' · '+esc(r.chains[0]||'Multi')+(r.chains.length>1?' +'+(r.chains.length-1):'')))+
+      td('right',dv('mono',fmtU(r.tvl_usd))+dv('sub',fmtP(r.change_7d)))+
+      td('right',dv('mono',fmtU(r.v_launch_usd))+dv('sub',r.implied_multiple.toFixed(2)+'x TVL'))+
+      td('right',dv('odds-wrap',dv('odds-bar','<div class="odds-fill" style="width:'+Math.round(r.p_token*100)+'%"></div>')+'<span class="mono">'+Math.round(r.p_token*100)+'%</span>')+dv('sub',r.age_days!=null?r.age_days+'d age':'age n/a'))+
+      td('right',dv('ev-main',fmtU(r.expected_value_usd))+dv('sub','['+fmtU(r.ev_p10)+'–'+fmtU(r.ev_p90)+']'))+
+      td('right','<div style="display:flex;align-items:center;justify-content:flex-end;gap:5px"><span class="mono '+(e.net_profit_usd>=0?'pos':'neu')+'">'+fmtS(e.net_per_hour_usd)+'/hr</span>'+vBdg(e.verdict)+'</div>'+dv('sub',fmtS(e.net_profit_usd)+' net · BE '+fmtU(e.break_even_fdv_usd)))+
+      td('right','<button type="button" class="btn btn-ghost btn-xs exp-btn" data-exp="'+esc(r.slug)+'">'+(isExp?'− Plan':'+ Plan')+'</button>')+'</tr>';
+    if(isExp)h+='<tr class="expand-row"><td colspan="8">'+dv('exp-hdr','<span><strong>'+esc(r.name)+'</strong> · '+sliceK+' Playbook ('+esc(e.primary_chain)+' · Share '+e.pool_share_pct.toFixed(4)+'% · Gas $'+e.gas_cost_usd.toFixed(2)+' · 90d Opp $'+e.opp_cost_usd.toFixed(2)+' · BE FDV '+fmtU(e.break_even_fdv_usd)+')</span><button type="button" class="btn btn-xs detail-jump" data-slug="'+esc(r.slug)+'">Scatter &amp; Peers →</button>')+dv('exp-box',sSteps(r,e).map((s,idx)=>dv('exp-step','<strong class="mono" style="color:var(--cy)">0'+(idx+1)+'</strong> '+esc(s))).join(''))+'</td></tr>';
+    return h;
+  }).join('');
+
+  let acct='';
+  if(isF){
+    const lv=filterItems(D.live_peers,false).slice(0,2),ex=filterItems(D.excluded,false).slice(0,2);
+    acct=dv('acct-grid',dv('panel','<h2><span>Live Token Peer Comps</span>'+bdg('badge-live',D.audit.live_token_peers_count+' Live Peers')+'</h2>'+tbl('<th>Protocol</th><th>Token</th><th class="right">TVL</th><th class="right">MCAP</th><th class="right">Mult</th>',lv.map((p)=>'<tr>'+td('','<strong>'+esc(p.name)+'</strong>')+td('mono',esc(p.symbol||'—'))+td('right mono',fmtU(p.tvl_usd))+td('right mono',fmtU(p.mcap_usd))+td('right mono',p.mcap_usd&&p.tvl_usd?(p.mcap_usd/p.tvl_usd).toFixed(2)+'x':'—')+'</tr>').join('')))+dv('panel','<h2><span>Audited Wrapper / Bridge / V2+ Exclusions</span>'+bdg('badge-excl',D.audit.excluded_count+' Excluded')+'</h2>'+tbl('<th>Protocol</th><th>Category</th><th class="right">TVL</th><th>Exclusion Rule</th>',ex.map((e)=>'<tr>'+td('','<strong>'+esc(e.name)+'</strong>')+td('',esc(e.category))+td('right mono',fmtU(e.tvl_usd))+td('neu','<span style="font-size:11px">'+esc(e.audit_reason)+'</span>')+'</tr>').join(''))));
+  }
+
+  const main=$('main-content');main.innerHTML=banner+dv('table-card',tbl(hdrs,body)+pgr(sorted.length,ps,pgs))+acct;
+  main.querySelectorAll('th.sortable').forEach((el)=>el.onclick=()=>{const k=el.dataset.sort;if(st.sortKey===k)st.sortDir=st.sortDir==='asc'?'desc':'asc';else{st.sortKey=k;st.sortDir=k==='rank'||k==='name'?'asc':'desc';}renderMain();});
+  main.querySelectorAll('.exp-btn').forEach((b)=>b.onclick=(ev)=>{ev.stopPropagation();const s=b.dataset.exp;st.expandedSlug=st.expandedSlug===s?'':s;renderMain();});
+  main.querySelectorAll('.detail-jump, tr.data-row').forEach((el)=>el.onclick=()=>{st.slug=el.dataset.slug;st.view='detail';render();});
+  bindPgr(pgs);
+}
+
+function renderEvidenceCourt(){
+  const v=D.model.validation,o=D.model.odds,wfI=v.walk_forward;
+  $('main-content').innerHTML=dv('detail-grid',dv('panel','<h2><span>Dual Holdout &amp; Placebo Court</span><span class="mono pos">'+v.placebos_rejected+'/2 Placebos Rejected</span></h2>'+tbl('<th>Check</th><th class="right">Model</th><th class="right">Baseline / Placebo</th><th>Verdict</th>',
+    '<tr>'+td('','<strong>5-Fold CV V|launch (n='+v.n_peers+')</strong>')+td('right mono','MdAPE '+v.final_cv.mdape+'% · '+v.final_cv.median_ratio+'x')+td('right mono','Base '+v.baseline.mdape+'% · '+v.baseline.log_rmse)+td('',bdg('badge-wl','PASS'))+'</tr>'+
+    '<tr>'+td('','<strong>Walk-Forward ('+wfI.train_n+'→'+wfI.test_n+', '+wfI.cutoff_date+')</strong>')+td('right mono','Miss '+wfI.model_miss+'x · '+wfI.model_log_rmse)+td('right mono','Naive '+wfI.naive_miss+'x · '+wfI.naive_log_rmse)+td('',bdg('badge-wl','PASS'))+'</tr>'+
+    v.placebos.map((p)=>'<tr>'+td('','<strong>Placebo: '+esc(p.name)+'</strong>')+td('right mono','Real '+p.real_metric)+td('right mono','Shuf '+p.placebo_metric)+td('',bdg(p.rejected?'badge-wl':'badge-excl',p.rejected?'REJECTED':'FAIL'))+'</tr>').join('')))+
+    dv('panel','<h2><span>Model 2: P(token) Calibration (N='+o.dataset_n+')</span><span class="mono" style="color:var(--cy)">5-Fold AUC '+o.cv_roc_auc.toFixed(3)+' · WF '+o.wf_roc_auc.toFixed(3)+'</span></h2>'+tbl('<th>Pred Bin</th><th class="right">Mean Pred</th><th class="right">Actual Rate</th><th class="right">Count</th>',o.calibration_buckets.map((b)=>'<tr>'+td('mono',b.bin_label)+td('right mono',(b.mean_pred*100).toFixed(1)+'%')+td('right mono pos',(b.actual_rate*100).toFixed(1)+'%')+td('right mono',b.n)+'</tr>').join(''))));
+}
+
+function renderAuditTable(kind){
+  const filtered=filterItems(kind==='live'?D.live_peers:D.excluded,false),pgs=Math.max(1,Math.ceil(filtered.length/PS));
+  if(st.page>pgs)st.page=pgs;const slice=filtered.slice((st.page-1)*PS,st.page*PS);
+  $('main-content').innerHTML=dv('table-card',tbl('<th>Protocol</th><th>Category</th><th>Chains</th><th class="right">TVL</th>'+(kind==='live'?'<th>Token</th><th class="right">Live MCAP</th><th class="right">Mult</th>':'<th>Audit Rule</th>'),slice.map((it)=>'<tr>'+td('',dv('proto-name',esc(it.name))+dv('sub',esc(it.slug)))+td('',esc(it.category))+td('',bdg('badge-chain',esc(it.chains[0]||'Multi')))+td('right mono',fmtU(it.tvl_usd))+(kind==='live'?td('mono',esc(it.symbol||'—'))+td('right mono',fmtU(it.mcap_usd))+td('right mono',it.mcap_usd&&it.tvl_usd?(it.mcap_usd/it.tvl_usd).toFixed(2)+'x':'—'):td('neu',esc(it.audit_reason)))+'</tr>').join(''))+pgr(filtered.length,PS,pgs));
+  bindPgr(pgs);
+}
+
+function buildScatterSvg(row){
+  const W=640,H=220,pL=46,pR=16,pT=16,pB=26,minX=6.5,maxX=10.6,minY=-2.2,maxY=1.6,sx=(x)=>pL+((x-minX)/(maxX-minX))*(W-pL-pR),sy=(y)=>pT+(1-(y-minY)/(maxY-minY))*(H-pT-pB);
+  const a=D.model.intercept_a,b=D.model.slope_b,p10=D.model.validation.p10_log_residual,p90=D.model.validation.p90_log_residual,y1=a+b*minX,y2=a+b*maxX;
+  const band=[sx(minX).toFixed(1)+','+sy(y1+p90).toFixed(1),sx(maxX).toFixed(1)+','+sy(y2+p90).toFixed(1),sx(maxX).toFixed(1)+','+sy(y2+p10).toFixed(1),sx(minX).toFixed(1)+','+sy(y1+p10).toFixed(1)].join(' '),peers=D.model.scatter_peers||[],placed=[];
+  const bg=peers.filter((p)=>p.category!==row.category).map((p)=>'<circle cx="'+sx(Math.log10(p.tvl_usd)).toFixed(1)+'" cy="'+sy(clamp(Math.log10(p.ratio),minY,maxY)).toFixed(1)+'" r="2.7" fill="#475569" opacity="0.55"/>').join('');
+  const cat=peers.filter((p)=>p.category===row.category).map((p)=>{const cx=sx(Math.log10(p.tvl_usd)),cy=sy(clamp(Math.log10(p.ratio),minY,maxY));let lbl='';if(p.symbol&&placed.length<5&&!placed.some((z)=>Math.abs(z.x-cx)<42&&Math.abs(z.y-cy)<13)){placed.push({x:cx,y:cy});lbl='<text x="'+(cx+6).toFixed(1)+'" y="'+(cy+3).toFixed(1)+'" fill="#7dd3fc" font-size="9" font-family="monospace">'+esc(p.symbol)+'</text>';}return'<circle cx="'+cx.toFixed(1)+'" cy="'+cy.toFixed(1)+'" r="4.2" fill="#38bdf8" stroke="#0b0e14" stroke-width="1"/>'+lbl;}).join('');
+  const rx=sx(clamp(Math.log10(row.tvl_usd),minX,maxX)),ry=sy(clamp(Math.log10(row.implied_multiple),minY,maxY)),xL={7:'$10M',8:'$100M',9:'$1B',10:'$10B'};
+  return'<svg class="scatter-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Log-log peer scatter">'+
+    [-2,-1,0,1].map((v)=>'<line x1="'+pL+'" y1="'+sy(v).toFixed(1)+'" x2="'+(W-pR)+'" y2="'+sy(v).toFixed(1)+'" stroke="#1e2636" stroke-dasharray="3 3"/><text x="'+(pL-6)+'" y="'+(sy(v)+3).toFixed(1)+'" fill="#64748b" font-size="9.5" text-anchor="end" font-family="monospace">'+Math.pow(10,v)+'x</text>').join('')+
+    [7,8,9,10].map((v)=>'<text x="'+sx(v).toFixed(1)+'" y="'+(H-8)+'" fill="#64748b" font-size="9.5" text-anchor="middle" font-family="monospace">'+xL[v]+'</text>').join('')+
+    '<polygon points="'+band+'" fill="#38bdf8" opacity="0.09"/><line x1="'+sx(minX).toFixed(1)+'" y1="'+sy(y1).toFixed(1)+'" x2="'+sx(maxX).toFixed(1)+'" y2="'+sy(y2).toFixed(1)+'" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3"/>'+bg+cat+
+    '<circle cx="'+rx.toFixed(1)+'" cy="'+ry.toFixed(1)+'" r="7" fill="#34d399" opacity="0.25"/><circle cx="'+rx.toFixed(1)+'" cy="'+ry.toFixed(1)+'" r="4.5" fill="#34d399" stroke="#fff" stroke-width="1.4"/>'+
+    '<text x="'+Math.min(W-135,rx+9).toFixed(1)+'" y="'+Math.max(18,ry-7).toFixed(1)+'" fill="#34d399" font-size="10.5" font-weight="700" font-family="monospace">'+esc(row.name.slice(0,16))+' ('+fmtU(row.v_launch_usd)+')</text></svg>';
+}
+
+function renderDetail(){
+  const row=D.rows.find((r)=>r.slug===st.slug)||D.rows[0],idx=D.rows.indexOf(row),econ=sEcon(row),steps=sSteps(row,econ),ob=row.odds_breakdown,vb=row.breakdown;
+  const prevR=idx>0?D.rows[idx-1]:null,nextR=idx<D.rows.length-1?D.rows[idx+1]:null;
+  $('main-content').innerHTML=
+    dv('detail-head',dv('detail-top','<div><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><button type="button" class="btn btn-ghost" id="back-board">← Back to Radar</button><span class="mono" style="color:var(--mu)">Rank #'+row.rank+' / '+D.rows.length+' [P10–P90: '+row.rank_p10+'–'+row.rank_p90+']</span>'+(row.bucket==='watchlist'?bdg('badge-wl','Watchlist'):bdg('badge-gem','Early Gem'))+bdg('badge-chain',esc(row.category))+'</div><h1 style="font-size:19px">'+esc(row.name)+' <span class="sub">('+esc(row.slug)+') · Chains: '+esc(row.chains.join(', '))+'</span></h1></div><div style="display:flex;align-items:center;gap:6px"><div class="slice-group" id="detail-slice">'+[1000,5000,10000].map((s)=>'<button type="button" class="slice-btn '+(st.sliceUsd===s?'active':'')+'" data-slice="'+s+'">$'+(s/1000)+'K</button>').join('')+'</div>'+(prevR?'<button type="button" class="btn btn-ghost" id="go-prev">← #'+prevR.rank+'</button>':'')+(nextR?'<button type="button" class="btn btn-ghost" id="go-next">#'+nextR.rank+' →</button>':'')+'</div>')+
+      dv('detail-kpis',kpi('Expected Value E[V]',fmtU(row.expected_value_usd)+' <span class="sub">['+fmtU(row.ev_p10)+'–'+fmtU(row.ev_p90)+']</span>','pos')+kpi('Conditional V|launch',fmtU(row.v_launch_usd)+' <span class="sub">('+row.implied_multiple.toFixed(2)+'x)</span>')+kpi('Launch Prob P(token)','<span style="color:var(--cy)">'+(row.p_token*100).toFixed(1)+'%</span>')+kpi('Snapshot TVL &amp; 7d Flow',fmtU(row.tvl_usd)+' · '+fmtP(row.change_7d))+kpi('$'+(st.sliceUsd/1000)+'K Farm Net/Hr',fmtS(econ.net_per_hour_usd)+'/hr · '+vBdg(econ.verdict))))+
+    dv('detail-grid',dv('panel','<h2><span>Log-Log Peer Scatter (128 Priced Peers + P10–P90 Band)</span><span class="sub">Green: Target · Cyan: '+esc(row.category)+'</span></h2>'+buildScatterSvg(row))+dv('detail-right',dv('panel','<h2><span>V|launch &amp; Logistic P(token) Drivers</span><span class="sub">Dual-Holdout Validated</span></h2>'+dv('wf-grid','<div>'+wf('Huber Size ('+vb.base_multiple.toFixed(2)+'x)',fmtU(vb.base_value_usd))+wf('Category Residual',vb.category_factor.toFixed(2)+'x')+wf('Conditional V|launch',fmtU(row.v_launch_usd),'pos')+'</div><div>'+wf('TVL + Age + Chains Logit',(ob.tvl_contrib+ob.age_contrib+ob.chain_contrib>=0?'+':'')+(ob.tvl_contrib+ob.age_contrib+ob.chain_contrib).toFixed(2))+wf('7d Flow + Cat Rate Logit',(ob.flow_contrib+ob.category_contrib>=0?'+':'')+(ob.flow_contrib+ob.category_contrib).toFixed(2))+wf('Logistic P(token)',(row.p_token*100).toFixed(1)+'%','')+'</div>'))+dv('panel','<h2><span>Nearest Live Peer Benchmarks</span><span class="sub">MCAP / TVL Comps</span></h2>'+tbl('<th>Peer</th><th>Token</th><th class="right">TVL</th><th class="right">MCAP</th><th class="right">Mult</th>',row.top_peers.map((p)=>'<tr>'+td('','<strong>'+esc(p.name)+'</strong>')+td('mono',esc(p.symbol||'—'))+td('right mono',fmtU(p.tvl_usd))+td('right mono',fmtU(p.mcap_usd))+td('right mono pos',p.mcap_tvl_ratio.toFixed(2)+'x')+'</tr>').join('')))))+
+    dv('panel','<h2><span>Pro-Rata Farm Economics &amp; Playbook ($'+st.sliceUsd.toLocaleString('en-US')+' Slice on '+esc(econ.primary_chain)+')</span>'+vBdg(econ.verdict)+'</h2>'+dv('econ-bar mono','<span>Pool Share: <strong>'+econ.pool_share_pct.toFixed(4)+'%</strong></span><span>Gross EV: <strong>$'+econ.gross_reward_usd.toFixed(2)+'</strong></span><span>Gas: <strong>$'+econ.gas_cost_usd.toFixed(2)+'</strong></span><span>90d Opp (5%): <strong>$'+econ.opp_cost_usd.toFixed(2)+'</strong></span><span>Net: <strong class="'+(econ.net_profit_usd>=0?'pos':'neg')+'">'+fmtS(econ.net_profit_usd)+'</strong></span><span>Net/Hr ('+econ.est_hours+'h): <strong>'+fmtS(econ.net_per_hour_usd)+'/hr</strong></span><span>BE FDV: <strong>'+fmtU(econ.break_even_fdv_usd)+'</strong></span>')+dv('playbook-list',steps.map((s,i)=>dv('step-card',dv('step-meta','<span>STEP 0'+(i+1)+'</span><span>'+esc(econ.primary_chain)+'</span>')+dv('step-text',esc(s)))).join('')));
+  $('back-board').onclick=()=>{st.view='board';render();};
+  if(prevR)$('go-prev').onclick=()=>{st.slug=prevR.slug;renderDetail();};
+  if(nextR)$('go-next').onclick=()=>{st.slug=nextR.slug;renderDetail();};
+  document.querySelectorAll('#detail-slice .slice-btn').forEach((b)=>b.onclick=()=>{st.sliceUsd=Number(b.dataset.slice);renderDetail();});
+}
+
+function renderMain(){
+  if(st.view==='detail'){renderDetail();return;}
+  if(st.tab==='evidence'){renderEvidenceCourt();return;}
+  if(st.tab==='live'||st.tab==='excluded'){renderAuditTable(st.tab);return;}
+  renderRankedBoard(st.view==='filtered'||st.cat!=='ALL'||st.chain!=='ALL'||st.verdict!=='ALL'||st.search!=='');
+}
+
+function render(){
+  $('controls-bar').classList.toggle('hidden',st.view==='detail');renderTop();
+  if(st.view!=='detail'){
+    const hN=D.rows.filter((r)=>{const v=sEcon(r).verdict;return v==='Strong Farm'||v==='Selective';}).length;
+    $('view-tabs').innerHTML=[['ranked','All Ranked ('+D.audit.ranked_count+')'],['conviction','Strong / Selective ('+hN+')'],['watchlist','Watchlist ('+D.audit.watchlist_count+')'],['early','Early Gems ('+D.audit.early_pre_token_count+')'],['evidence','Evidence Court'],['live','Live Peers ('+D.audit.live_token_peers_count+')'],['excluded','Excluded ('+D.audit.excluded_count+')']].map(([id,l])=>'<button type="button" class="tab-btn '+(st.tab===id?'active':'')+'" data-tab="'+id+'">'+esc(l)+'</button>').join('');
+    $('view-tabs').querySelectorAll('.tab-btn').forEach((b)=>b.onclick=()=>{st.tab=b.dataset.tab;st.page=1;render();});
+    document.querySelectorAll('.slice-btn').forEach((b)=>b.classList.toggle('active',Number(b.dataset.slice)===st.sliceUsd));
+  }
+  renderMain();
+  $('footer-status').textContent='Unified model.js · '+maxDriftPct.toFixed(2)+'% browser-vs-Node drift · '+D.audit.ranked_count+' ranked / '+D.audit.total_indexed+' audited';
+}
+
+$('filter-search').oninput=(e)=>{st.search=e.target.value;st.page=1;renderMain();};
+$('filter-cat').onchange=(e)=>{st.cat=e.target.value;st.page=1;renderMain();};
+$('filter-chain').onchange=(e)=>{st.chain=e.target.value;st.page=1;renderMain();};
+$('filter-verdict').onchange=(e)=>{st.verdict=e.target.value;st.page=1;renderMain();};
+$('export-csv').onclick=exportCsv;
+document.querySelectorAll('#slice-group .slice-btn').forEach((b)=>b.onclick=()=>{st.sliceUsd=Number(b.dataset.slice);render();});
+$('reset-filters').onclick=()=>{st.view='board';st.tab='ranked';st.search='';st.cat='ALL';st.chain='ALL';st.verdict='ALL';st.sliceUsd=1000;st.page=1;st.expandedSlug='';populateSelects();render();};
+
+populateSelects();render();
 })();

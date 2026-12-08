@@ -6,12 +6,14 @@
 
 An empirical, zero-dependency Token Launch Radar built for the [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) `token-radar-01` competition.
 
-## Architecture
+## Unified Architecture
 
-- **`lib/classify.ts`**: Audits 100% of the sealed snapshot (`758` protocols) into four mutually exclusive buckets: `watchlist` (40), `early_pre_token` (below-floor & clean sub-protocol candidates), `live_token_peers` (416 already-tokenized protocols), and `excluded_wrappers_bridges_versioned` (bridges, liquid staking/restaking, CEX custody, wrapped/staked assets, and versioned deployments).
-- **`lib/valuation.ts`**: Fits a Huber-weighted IRLS log-log size curve (`log10(mcap/tvl) = a + b * log10(tvl)`) over the snapshot's live-token peers with positive market cap, applies empirical Bayesian-shrunk category median residuals, bounded 7-day TVL momentum, operating age without a token, and multi-chain footprint multipliers, and selects comparable live peer benchmarks.
-- **`lib/farm_plan.ts`**: Generates concrete, chain- and category-tailored farming playbooks with explicit `$USD` capital/gas budgets and cadence windows.
-- **`dashboard/`**: Offline Dark Obsidian interface (`index.html`, `app.css`, `app.js`) with a 758-protocol accounting strip, sortable/filterable radar table, interactive model sensitivity sandbox, protocol valuation waterfall & peer comps detail view, and audited exclusion/peer inspector.
+- **`dashboard/model.js`**: Single deterministic engine executed identically by `main.ts` (Node) and `dashboard/app.js` (browser, verifying `0.00%` drift live):
+  - **758-Protocol Audit (`classifySnapshot`)**: `40` Watchlist + `156` Early Pre-Token = `196` Ranked (protocols that record no token) | `416` Live Peers (`128` priced) | `146` Excluded Wrappers/Bridges/Versioned.
+  - **Conditional `V|launch` (`fitHuberSizeCurve` + `fitCategoryFactors`)**: Huber-IRLS log-log curve with Bayesian-shrunk category residuals (`5-fold CV MdAPE 84.06%`, `Walk-Forward Miss 3.073x vs 4.912x naive TVL`).
+  - **Empirical `P(token)` & Bootstrap CI (`fitOddsModel` + `runBootstrapRanks`)**: L2-regularized Newton-IRLS logistic regression over TVL, 7d flow, operating age, chain count, and LOO category live rate (`5-fold ROC AUC 0.819`, `Brier 0.157`, `WF AUC 0.584`), `2/2` shuffled placebos rejected, and `B=200` bootstrap `rank_p10..rank_p90`.
+  - **Pro-Rata Farm Economics (`computeFarmEconomics` + `buildFarmPlan`)**: `$1K / $5K / $10K` slice pool share, chain-aware gas, 90-day 5% APY opportunity cost, net `$/hr`, break-even FDV, and costed/timed playbooks.
+- **`dashboard/` (`index.html`, `app.css`, `model.js`, `app.js`)**: Dark Obsidian UI (`< 64 KB` total so 100% fits untruncated in `dossier.json`) with inline SVG log-log scatter, expandable row playbooks, Evidence Court, and CSV export.
 
 ## Run
 
