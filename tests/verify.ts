@@ -93,9 +93,15 @@ async function run(): Promise<void> {
   assert.ok(val.final_cv.mdape < val.baseline.mdape);
   assert.ok(val.final_cv.log_rmse < val.baseline.log_rmse);
   assert.ok(val.walk_forward.model_miss < val.walk_forward.naive_miss);
+  assert.ok(val.walk_forward.model_miss < val.walk_forward.const_miss);
   assert.ok(val.walk_forward.model_log_rmse < val.walk_forward.naive_log_rmse);
   assert.equal(val.placebos.length, 2);
   assert.equal(val.placebos_rejected, 2);
+  const tc = board.model.termCourt;
+  assert.equal(tc.v_launch.length, 6);
+  assert.equal(tc.p_token.length, 6);
+  assert.equal(board.model.keep_category, false);
+  assert.equal(tc.v_launch.filter((r: any) => r.status === 'DROPPED').length, 3);
 
   const odds = board.model.odds;
   assert.equal(odds.dataset_n, 612);

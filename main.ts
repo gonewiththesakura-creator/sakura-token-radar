@@ -52,8 +52,10 @@ function main(): void {
       slope_b: result.model.slope_b,
       r_squared: result.model.r_squared,
       peer_count: result.model.peer_count,
+      keep_category: result.model.keep_category,
       validation: result.model.validation,
       odds: result.model.odds,
+      termCourt: result.model.termCourt,
     },
     rows: result.rows,
   };
