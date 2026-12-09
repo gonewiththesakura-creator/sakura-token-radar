@@ -146,7 +146,7 @@ function svgSc(row){
     mps([7,8,9,10],(v)=>'<text x="'+f1(sx(v))+'" y="'+(H-8)+'" text-anchor="middle">'+xL[v]+'</text>')+'</g>'+
     '<polygon points="'+band+'" fill="#38bdf8" opacity="0.09"/><line x1="'+f1(sx(minX))+'" y1="'+f1(sy(y1))+'" x2="'+f1(sx(maxX))+'" y2="'+f1(sy(y2))+'" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3"/>'+bg+cat+
     cc(rx,ry,7,'#34d399',' opacity="0.25"')+cc(rx,ry,4.5,'#34d399',' stroke="#fff" stroke-width="1.4"')+
-    '<text x="'+f1(Math.min(W-135,rx+9))+'" y="'+f1(Math.max(18,ry-7))+'" fill="#34d399" font-size="10.5" font-weight="700" font-family="monospace">'+esc(row.name.slice(0,16))+' ('+fmtU(row.v_launch_usd)+')</text></svg>';
+    '<text x="'+f1(Math.min(W-160,rx+9))+'" y="'+f1(Math.max(18,ry-7))+'" fill="#34d399" font-size="10.5" font-weight="700" font-family="monospace">'+esc(row.name.slice(0,22))+' ('+fmtU(row.v_launch_usd)+')</text></svg>';
 }
 
 function rDet(){

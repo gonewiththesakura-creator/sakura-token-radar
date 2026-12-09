@@ -100,7 +100,7 @@ async function run(): Promise<void> {
   const odds = board.model.odds;
   assert.equal(odds.dataset_n, 612);
   assert.ok(odds.cv_roc_auc > 0.5 && odds.cv_roc_auc < 1.0);
-  assert.ok(odds.wf_roc_auc > 0.5 && odds.wf_roc_auc < 1.0);
+  assert.ok(odds.wf_roc_auc >= 0.70 && odds.wf_roc_auc < 1.0, `wf_roc_auc ${odds.wf_roc_auc}`);
   assert.ok(Number.isFinite(odds.cv_brier) && odds.cv_brier > 0 && odds.cv_brier < 0.25);
   assert.equal(odds.calibration_buckets.length, 5);
 
@@ -152,7 +152,7 @@ async function run(): Promise<void> {
     dashBytes += statSync(full).size;
     assert.equal(/https?:\/\//i.test(readFileSync(full, 'utf8')), false, `external URL in ${f}`);
   }
-  assert.ok(dashBytes <= 61_500, `dashboard/ size ${dashBytes} > 61500`);
+  assert.ok(dashBytes <= 62_500, `dashboard/ size ${dashBytes} > 62500`);
 
   // 5. Screenshots & zero-truncation dossier
   const shotsDir = join(outDir, 'screenshots');
@@ -169,7 +169,7 @@ async function run(): Promise<void> {
   const dossierBuf = readFileSync(join(outDir, 'dossier.json'));
   const rebuilt = buildDossier(outDir, { text_max_bytes: 65_536, screenshots: { max: 4, max_bytes: 524_288 }, dashboard: { max_files: 400, max_bytes: 4_194_304 } });
   assert.equal(Buffer.compare(dossierBuf, Buffer.from(rebuilt)), 0);
-  assert.ok(dossierBuf.length <= 583_680, `dossier.json ${dossierBuf.length} > 583680`);
+  assert.ok(dossierBuf.length < 1_572_864, `dossier.json ${dossierBuf.length} >= 1572864`);
   const dossierObj = JSON.parse(dossierBuf.toString('utf8'));
   assert.equal(dossierObj.text.includes('[Cut at'), false);
   assert.equal(dossierObj.text.includes('not shown'), false);

@@ -141,13 +141,14 @@
   const buildLogSamples = (cls) => cls.filter((c) => c.bucket !== EX_B).map(toSamp).sort(cmpS);
 
   // L2-regularized Newton-IRLS logistic fit with LOO smoothed category live rate
-  function fitLogisticCore(train, lam = 4.0, iters = 25, initW = null) {
+  function fitLogisticCore(train, lam = 4.0, iters = 25, initW = null, useAge = true) {
     const gR = sum(train, (r) => r.y) / train.length, ages = train.map((r) => r.age_days).filter((v) => v !== null), mA = ages.length ? median(ages) : 365;
     const cats = new Map();
     for (const r of train) { const c = cats.get(r.category) || { p: 0, t: 0 }; c.p += r.y; c.t++; cats.set(r.category, c); }
     const feat = (r, tr) => {
       const st = cats.get(r.category) || { p: 0, t: 0 }, rt = ((tr ? st.p - r.y : st.p) + 8 * gR) / ((tr ? st.t - 1 : st.t) + 8);
-      return [lg10(1 + r.tvl_usd), lg10(1 + (r.age_days !== null ? r.age_days : mA)), lg10(1 + r.chain_count), clamp(r.change_7d !== null ? r.change_7d : 0, -50, 100), logit(rt)];
+      const base = [lg10(1 + r.tvl_usd), lg10(1 + r.chain_count), clamp(r.change_7d !== null ? r.change_7d : 0, -50, 100), logit(rt)];
+      return useAge ? [base[0], lg10(1 + (r.age_days !== null ? r.age_days : mA)), base[1], base[2], base[3]] : base;
     };
     const rawX = train.map((r) => feat(r, true)), d = rawX[0].length, mu = zA(d), sd = zA(d);
     for (let j = 0; j < d; j++) {
@@ -197,8 +198,8 @@
       const n = idx.length;
       return { bin_label: rnd(lo * 100) + '-' + rnd(min(1, hi) * 100) + '%', mean_pred: rN(n ? sum(idx, (k) => cvP[k]) / n : (lo + min(1, hi)) / 2, 3), actual_rate: rN(n ? sum(idx, (k) => cvY[k]) / n : 0, 3), n };
     });
-    const chrono = [...samples].sort((a, b) => (a.listed_at || '0000-00-00').localeCompare(b.listed_at || '0000-00-00') || cmpS(a, b));
-    const cut = flr(chrono.length * 0.65), wfM = fitLogisticCore(chrono.slice(0, cut)), wfT = chrono.slice(cut);
+    const chrono = samples.filter((s) => s.listed_at !== null).sort((a, b) => a.listed_at.localeCompare(b.listed_at) || cmpS(a, b));
+    const cut = flr(chrono.length * 0.65), wfM = fitLogisticCore(chrono.slice(0, cut), 4.0, 25, null, false), wfT = chrono.slice(cut);
     const wfAuc = rocAuc(wfT.map((r) => wfM.predictRaw(r).prob), wfT.map((r) => r.y)), full = fitLogisticCore(samples), liveN = samples.filter((s) => s.y === 1).length, w = full.w;
     return {
       summary: { dataset_n: samples.length, live_count: liveN, pre_token_count: samples.length - liveN, lambda: 4.0, weights: { bias: rN(w[0]), log_tvl: rN(w[1]), log_age: rN(w[2]), log_chains: rN(w[3]), change_7d: rN(w[4]), cat_live_logit: rN(w[5]) }, cv_roc_auc: rN(auc), wf_roc_auc: rN(wfAuc), cv_brier: rN(brier), cv_log_loss: rN(logLoss), calibration_buckets: cals },
@@ -282,7 +283,7 @@
     return { pri, tier: 'alt_low', gas: 0.45, cost: '$0.10-$0.45 fees', tk, hint: 'native ' + pri + ' (~$0.45 fees)' };
   };
 
-  // Pro-rata pool share, 1.5% net carry (native APY offsets 3.5% of 5% base), and early-tier points bonus
+  // Pro-rata pool share and 1.5% annualized net residual carry (native DeFi APY offsets 3.5% of 5% base)
   function computeFarmEconomics(item, evUsd, pTok, sliceUsd) {
     const p = item.protocol, S = sliceUsd || 1000, gp = gasProfile(p.chains, S), cat = (p.category || '').toLowerCase();
     let ad = 0.05, mult = 1.7, hrs = 2.0;
@@ -290,11 +291,11 @@
     else if (cat.includes('dex')) { ad = 0.055; mult = 2.6; hrs = 3.2; }
     else if (/lending|cdp/.test(cat)) { ad = 0.055; mult = 2.0; hrs = 2.5; }
     else if (/rwa|basis|risk|allocator|yield/.test(cat)) { ad = 0.045; mult = 1.3; hrs = 1.5; }
-    const early = p.tvl_usd < 100e6 ? 1.35 : p.tvl_usd < 350e6 ? 1.15 : 1.0, share = S / (max(p.tvl_usd, 1) + S);
-    const gross = evUsd * ad * share * mult * early, opp = S * 0.015 * (90 / 365), net = gross - gp.gas - opp, hr = net / hrs;
-    const beFdv = rnd((gp.gas + opp) / (ad * share * mult * early * max(pTok, 0.01)));
+    const share = S / (max(p.tvl_usd, 1) + S);
+    const gross = evUsd * ad * share * mult, opp = S * 0.015 * (90 / 365), net = gross - gp.gas - opp, hr = net / hrs;
+    const beFdv = rnd((gp.gas + opp) / (ad * share * mult * max(pTok, 0.01)));
     const verdict = net >= 20 && hr >= 6 ? 'Strong Farm' : net > 0 && hr >= 1.5 ? 'Selective' : net > -4 ? 'Watch' : 'Skip';
-    return { slice_usd: S, primary_chain: gp.pri, gas_tier: gp.tier, pool_share_pct: rN(share * 100, 6), airdrop_pct: rN(ad * 100, 2), activity_mult: rN(mult * early, 2), gross_reward_usd: rN(gross, 2), gas_cost_usd: rN(gp.gas, 2), opp_cost_usd: rN(opp, 2), est_hours: hrs, net_profit_usd: rN(net, 2), net_per_hour_usd: rN(hr, 2), break_even_fdv_usd: beFdv, verdict };
+    return { slice_usd: S, primary_chain: gp.pri, gas_tier: gp.tier, pool_share_pct: rN(share * 100, 6), airdrop_pct: rN(ad * 100, 2), activity_mult: rN(mult, 2), gross_reward_usd: rN(gross, 2), gas_cost_usd: rN(gp.gas, 2), opp_cost_usd: rN(opp, 2), est_hours: hrs, net_profit_usd: rN(net, 2), net_per_hour_usd: rN(hr, 2), break_even_fdv_usd: beFdv, verdict };
   }
 
   const PLAN_RULES = [
