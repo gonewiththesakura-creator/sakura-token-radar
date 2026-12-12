@@ -35,16 +35,16 @@ const pgr=(tot,ps,pgs)=>dv('pager',sp('','Showing '+(tot?(st.pg-1)*ps+1:0)+'–'
 const bindPgr=(pgs)=>{if($('pg-prev'))$('pg-prev').onclick=()=>{if(st.pg>1){st.pg--;rMain();}};if($('pg-next'))$('pg-next').onclick=()=>{if(st.pg<pgs){st.pg++;rMain();}};};
 
 function rTop(){
-  const val=VM.validation,o=VM.odds,wfI=val.walk_forward,p1=val.placebos[0],drp=(VM.termCourt?VM.termCourt.v_launch.filter((x)=>x.status==='DROPPED').length:3);
+  const val=VM.validation,o=VM.odds,wfI=val.walk_forward,p1=val.placebos[0];
   $('meta-line').textContent='Snapshot '+D.as_of+' · Floor '+fmtU(D.floor_usd,0)+' · '+A.total_indexed+'/758 Protocols Accounted';
   $('model-pill').innerHTML=sp('','E[V] = V|launch × P(token)')+' · '+b('WF '+wfI.model_miss+'x vs '+wfI.naive_miss+'x')+' · '+b('AUC '+f3(o.cv_roc_auc)+' / WF '+f3(o.wf_roc_auc));
   $('audit-strip').innerHTML=mps([['ranked','Ranked Radar',A.ranked_count,A.watchlist_count+' WL + '+A.early_pre_token_count+' Early',''],['watchlist','Watchlist Floor',A.watchlist_count,'40/40 covered (records no token)','pos'],['early','Early Pre-Token',A.early_pre_token_count,'Below-floor & clean modules',''],['live','Live Peers',A.live_token_peers_count,A.priced_peers_count+' priced in CV & WF fit',''],['excluded','Excluded',A.excluded_count,'Bridges, LSTs, CEX, V2+','']],([id,l,v,s,c])=>tag('button','audit-card '+(st.view!=='detail'&&st.tab===id?'active':''),dv('audit-label',sp('',l)+sp('',id==='ranked'?A.total_indexed+' total':''))+dv('audit-val '+c,v)+dv('audit-sub',s),da('tab',id)));
   onClk($('audit-strip'),'.audit-card',(el)=>{st.view='board';st.tab=el.dataset.tab;st.pg=1;render();});
   const ev=$('evidence-strip');tog(ev,'hidden',st.view==='detail');if(st.view==='detail')return;
   ev.innerHTML=mps([
-    ['V|launch Huber Gate','KEPT Huber (WF '+wfI.model_miss+'x vs '+wfI.naive_miss+'x / '+wfI.const_miss+'x) · '+drp+' DROPPED',''],
-    ['P(token) Dual Holdout','CV AUC '+f3(o.cv_roc_auc)+' (Brier '+f3(o.cv_brier)+') · WF AUC '+f3(o.wf_roc_auc),''],
-    ['Shuffled Placebos',val.placebos_rejected+'/2 Rejected (Shuf AUC '+p1.placebo_metric+' · Shuf MCAP)','pos'],
+    ['V|launch Huber(TVL)','WF '+f2(wfI.model_miss)+'x vs '+f2(wfI.naive_miss)+'x Ratio (CV '+f2(val.final_cv.median_miss)+'x)',''],
+    ['P(token) · TVL, Age, 7d, Chains, Cat, ChRate','CV AUC '+f3(o.cv_roc_auc)+' / Brier '+f3(o.cv_brier)+' · WF '+f3(o.wf_roc_auc),''],
+    ['Shuffled Placebos',val.placebos_rejected+'/2 Placebos Rejected (Shuf AUC '+p1.placebo_metric+')','pos'],
     ['Browser Model Parity',f2(dP)+'% Drift ('+(R.length-dN)+'/'+R.length+') · B=200 CI',dN===0?'pos':'neg']
   ],([k,t,c])=>dv('ev-card',dv('ev-k',k)+dv('ev-v '+c,t)));
 }
@@ -106,11 +106,16 @@ function rBrd(isF){
     return h;
   });
   let acct='';
-  if(isF)acct=dv('acct-grid',pnl('Live Token Peer Comps',bdB('live',A.live_token_peers_count+' Live Peers'),peerTbl('Protocol',lpF.slice(0,2),''))+pnl('Excluded Wrappers / Bridges / V2+',bdB('excl',A.excluded_count+' Excluded'),tbl(ths(['Protocol','Category',[RH,'TVL'],'Exclusion Rule']),mps(exF.slice(0,2),(e)=>tr([['',b(esc(e.name))],['',esc(e.category)],[RM,fmtU(e.tvl_usd)],['neu',esc(e.audit_reason)]])))));
+  if(isF){
+    const val=VM.validation,o=VM.odds,wfI=val.walk_forward,p1=val.placebos[0];
+    acct=dv('acct-grid',pnl('Live Token Peer Comps',bdB('live',A.live_token_peers_count+' Live Peers'),peerTbl('Protocol',lpF.slice(0,2),''))+pnl('Excluded Wrappers / Bridges / V2+',bdB('excl',A.excluded_count+' Excluded'),tbl(ths(['Protocol','Category',[RH,'TVL'],'Exclusion Rule']),mps(exF.slice(0,2),(e)=>tr([['',b(esc(e.name))],['',esc(e.category)],[RM,fmtU(e.tvl_usd)],['neu',esc(e.audit_reason)]])))))+
+      dv('audit-bar',sp(MN,b('Dual-Holdout & Placebo Audit: ')+'V|launch Huber WF '+f2(wfI.model_miss)+'x vs '+f2(wfI.naive_miss)+'x · P(token) CV AUC '+f3(o.cv_roc_auc)+' / WF '+f3(o.wf_roc_auc)+' · '+val.placebos_rejected+'/2 Placebos Rejected (Shuf '+p1.placebo_metric+') · '+f2(dP)+'% Drift')+btn(BG+' btn-xs','Evidence Court →','id="go-ev"'));
+  }
   const main=$('main-content');main.innerHTML=banner+dv('table-card',tbl(hdrs,body)+pgr(sr.length,ps,pgs))+acct;
   onClk(main,'th.sortable',(el)=>{const k=el.dataset.sort;if(st.sk===k)st.sd=st.sd==='asc'?'desc':'asc';else{st.sk=k;st.sd=k==='rank'||k==='name'?'asc':'desc';}rMain();});
   onClk(main,'.exp-btn',(el,ev)=>{ev.stopPropagation();const s=el.dataset.exp;st.exp=st.exp===s?'':s;rMain();});
   onClk(main,'.detail-jump, tr.data-row',(el)=>{st.slug=el.dataset.slug;st.view='detail';render();});
+  if($('go-ev'))$('go-ev').onclick=()=>{st.view='board';st.tab='evidence';st.pg=1;render();};
   bindPgr(pgs);
 }
 
@@ -121,7 +126,8 @@ function rEv(){
   const cTbl=tbl(ths(['Pred Bin',[RH,'Mean Pred'],[RH,'Actual'],[RH,'N']]),mps(o.calibration_buckets,(bk)=>tr([[MN,bk.bin_label],[RM,f1(bk.mean_pred*100)+'%'],[RM+' pos',f1(bk.actual_rate*100)+'%'],[RM,bk.n]])),'sub-tbl');
   const aRows=[['Watchlist Floor',A.watchlist_count,'>=$50M TVL; watchlist status means records no token',bdB('wl','40/40')],['Early Pre-Token',A.early_pre_token_count,'Below-floor (<$50M) & unflagged modules',bdB('gem','156 Early')],['Live Token Peers',A.live_token_peers_count,A.priced_peers_count+' w/ MCAP in CV/WF; all in Logit',bdB('live','416 Live')],['Excluded',A.excluded_count,'Bridge, LST, CEX, V2+, wrapped/staked',bdB('excl','146 Excl')],['Total Audited',A.total_indexed,'100.0% sealed DefiLlama snapshot classified',bdB('wl','758/758')]];
   const aTbl=tbl(ths(['Bucket',[RH,'N'],'Rule',[RH,'Status']]),mps(aRows,([bk,n,rule,stB])=>tr([['',b(bk)],[RM,n],['neu',rule],[RH,stB]])),'sub-tbl');
-  $('main-content').innerHTML=pnl('Dual-Holdout Term Gate (Keep ONLY if Term Improves CV & Dated WF)',sp(MN+' pos','Huber KEPT · 3 V|launch + ChainRate DROPPED · Age COHORT-GATED'),gTbl)+dv('ev-court-grid',pnl('Placebos & P(token) Calibration (N='+o.dataset_n+')',sp(MN+' pos',v.placebos_rejected+'/2 Rejected · WF '+f3(o.wf_roc_auc)),pTbl+cTbl)+pnl('758-Protocol Coverage & Exclusions ('+w.cutoff_date+' WF)',sp(MN,'WF '+w.train_n+'→'+w.test_n),aTbl));
+  const vDrp=tc.v_launch.filter((x)=>x.status==='DROPPED').length,pKp=tc.p_token.filter((x)=>x.status==='KEPT').length,pCg=tc.p_token.filter((x)=>x.status==='COHORT-GATED').length;
+  $('main-content').innerHTML=pnl('Dual-Holdout Term Gate (Keep ONLY if Term Improves CV & Dated WF)',sp(MN+' pos','Huber KEPT ('+vDrp+' V|launch gated) · '+pKp+' P(token) KEPT · '+pCg+' COHORT-GATED'),gTbl)+dv('ev-court-grid',pnl('Placebos & P(token) Calibration (N='+o.dataset_n+')',sp(MN+' pos',v.placebos_rejected+'/2 Rejected · WF '+f3(o.wf_roc_auc)),pTbl+cTbl)+pnl('758-Protocol Coverage & Exclusions ('+w.cutoff_date+' WF)',sp(MN,'WF '+w.train_n+'→'+w.test_n),aTbl));
 }
 
 function rAud(kind){
@@ -156,11 +162,11 @@ function rDet(){
     const se=sE(row,s),cM=(xs)=>xs.map((v)=>[RM,v]);
     return tr([[MN+(s===st.slc?' pos':''),b('$'+(s/1e3)+'K')],...cM([se.pool_share_pct.toFixed(4)+'%','$'+f2(se.gross_reward_usd),'$'+f2(se.gas_cost_usd+se.opp_cost_usd)]),[RM+' '+(se.net_profit_usd>=0?'pos':'neg'),b(fmtS(se.net_profit_usd))],...cM([fmtS(se.net_per_hour_usd),fmtU(se.break_even_fdv_usd)]),[RH,vBdg(se.verdict)]]);
   }),'sub-tbl');
-  const {base_multiple:bM,base_value_usd:bV,category_factor:cF}=vb,c1=ob.tvl_contrib+ob.age_contrib+ob.chain_contrib,c2=ob.flow_contrib+ob.category_contrib;
+  const {base_multiple:bM,base_value_usd:bV,category_factor:cF}=vb,c1=ob.tvl_contrib+ob.age_contrib+(ob.no_date_contrib||0)+ob.chain_contrib,c2=ob.flow_contrib+ob.category_contrib+(ob.chain_rate_contrib||0);
   $('main-content').innerHTML=
     dv('detail-head',dv('detail-top',dv('',dv('fx g8',btn(BG,'← Back to Radar','id="back-board"')+sp(MN,'Rank #'+row.rank+' / '+R.length+' [P10–P90: '+row.rank_p10+'–'+row.rank_p90+']')+(row.bucket==='watchlist'?bdB('wl','Watchlist'):bdB('gem','Early Gem'))+bdB('chain',esc(row.category)))+tag('h1','h18',esc(row.name)+' '+sp('sub','('+esc(row.slug)+') · Chains: '+esc(row.chains.join(', ')))))+dv('fx g6',dv('slice-group',slB,'id="detail-slice"')+(prevR?btn(BG,'← #'+prevR.rank,'id="go-prev"'):'')+(nextR?btn(BG,'#'+nextR.rank+' →','id="go-next"'):'')))+
       dv('detail-kpis',kpi('Expected E[V]',fmtU(row.expected_value_usd)+' '+sp('sub','['+fmtU(row.ev_p10)+'–'+fmtU(row.ev_p90)+']'),'pos')+kpi('V|launch',fmtU(row.v_launch_usd)+' '+sp('sub','('+f2(row.implied_multiple)+'x)'))+kpi('P(token) Odds',f1(row.p_token*100)+'%','cy')+kpi('TVL &amp; 7d Flow',fmtU(row.tvl_usd)+' · '+fmtP(row.change_7d))+kpi('$'+(st.slc/1e3)+'K Farm Net/Hr',fmtS(e.net_per_hour_usd)+'/hr · '+vBdg(e.verdict))))+
-    dv('detail-grid',pnl('Log-Log Peer Scatter (n=128 · P10–P90)',sp('sub','Green: Target · Cyan: '+esc(row.category)),svgSc(row))+dv('detail-right',pnl('V|launch &amp; P(token) Drivers',sp('sub','Dual-Holdout Gated'),dv('wf-grid',dv('',wf('Huber ('+f2(bM)+'x)',fmtU(bV))+wf('Cat (WF-Gated)',f2(cF)+'x')+wf('V|launch',fmtU(row.v_launch_usd),'pos'))+dv('',wf('TVL+Age+Chains',(c1>=0?'+':'')+f2(c1))+wf('7d+Cat Logit',(c2>=0?'+':'')+f2(c2))+wf('P(token)',f1(row.p_token*100)+'%'))))+pnl('Nearest Live Peers',sp('sub','MCAP / TVL Comps'),dHtml+peerTbl('Peer',row.top_peers,'pos'))))+
+    dv('detail-grid',pnl('Log-Log Peer Scatter (n=128 · P10–P90)',sp('sub','Green: Target · Cyan: '+esc(row.category)),svgSc(row))+dv('detail-right',pnl('V|launch &amp; P(token) Drivers',sp('sub','Dual-Holdout Gated'),dv('wf-grid',dv('',wf('Huber ('+f2(bM)+'x)',fmtU(bV))+wf('Cat (WF-Gated)',f2(cF)+'x')+wf('V|launch',fmtU(row.v_launch_usd),'pos'))+dv('',wf('TVL+Age+Chains',(c1>=0?'+':'')+f2(c1))+wf('7d+Cat+Ch Logit',(c2>=0?'+':'')+f2(c2))+wf('P(token)',f1(row.p_token*100)+'%'))))+pnl('Nearest Live Peers',sp('sub','MCAP / TVL Comps'),dHtml+peerTbl('Peer',row.top_peers,'pos'))))+
     dv('sens-grid',pnl('$1K / $5K / $10K Sensitivity ('+esc(e.primary_chain)+')',sp('sub','1.5% Carry · Linear Share'),sensTbl)+pnl('Farm Playbook ($'+sC(st.slc)+' Slice on '+esc(e.primary_chain)+')',vBdg(e.verdict),dv('playbook-list',mps(steps,(s,i)=>dv('step-card',dv('step-meta',sp('','STEP 0'+(i+1))+sp('',esc(e.primary_chain)))+dv('step-text',esc(s)))))));
   $('back-board').onclick=()=>{st.view='board';render();};
   if(prevR)$('go-prev').onclick=()=>{st.slug=prevR.slug;rDet();};

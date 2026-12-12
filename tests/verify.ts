@@ -99,15 +99,15 @@ async function run(): Promise<void> {
   assert.equal(val.placebos_rejected, 2);
   const tc = board.model.termCourt;
   assert.equal(tc.v_launch.length, 6);
-  assert.equal(tc.p_token.length, 6);
+  assert.equal(tc.p_token.length, 7);
   assert.equal(board.model.keep_category, false);
   assert.equal(tc.v_launch.filter((r: any) => r.status === 'DROPPED').length, 3);
 
   const odds = board.model.odds;
   assert.equal(odds.dataset_n, 612);
-  assert.ok(odds.cv_roc_auc > 0.5 && odds.cv_roc_auc < 1.0);
-  assert.ok(odds.wf_roc_auc >= 0.70 && odds.wf_roc_auc < 1.0, `wf_roc_auc ${odds.wf_roc_auc}`);
-  assert.ok(Number.isFinite(odds.cv_brier) && odds.cv_brier > 0 && odds.cv_brier < 0.25);
+  assert.ok(odds.cv_roc_auc >= 0.825 && odds.cv_roc_auc < 1.0, `cv_roc_auc ${odds.cv_roc_auc}`);
+  assert.ok(odds.wf_roc_auc >= 0.72 && odds.wf_roc_auc < 1.0, `wf_roc_auc ${odds.wf_roc_auc}`);
+  assert.ok(Number.isFinite(odds.cv_brier) && odds.cv_brier > 0 && odds.cv_brier <= 0.16, `cv_brier ${odds.cv_brier}`);
   assert.equal(odds.calibration_buckets.length, 5);
 
   // 3. Board rows, watchlist coverage, bootstrap rank CIs, farm economics

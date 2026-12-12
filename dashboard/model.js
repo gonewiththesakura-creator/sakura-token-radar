@@ -7,7 +7,7 @@
  const L2_SET = new Set(['Base','Arbitrum','Optimism','Linea','Scroll','Blast','Mantle','Mode','Polygon','Monad','Sonic','Hyperliquid L1','Unichain','Ink','Abstract','MegaETH','Plasma','Berachain','Katana']);
  const ALT_LOW = new Set(['Solana','Sui','Aptos','Sei','TON','Near','Avalanche','BNB','Binance']);
  const EX_B = 'excluded_wrappers_bridges_versioned', WL_B = 'watchlist', EP_B = 'early_pre_token', LT_B = 'live_token_peers';
- const ALL5 = ['tvl','age','chains','flow','cat'], NOAGE = ['tvl','chains','flow','cat'];
+ const ALL = ['tvl','age','chains','flow','cat','chRate','noDate'], NOAGE = ['tvl','chains','flow','cat','chRate'];
 
  const {log10:lg10,abs,round:rnd,max,min,floor:flr} = Math;
  const clamp = (v,lo,hi) => max(lo,min(hi,v)), sig = (z) => 1/(1+Math.exp(-clamp(z,-30,30)));
@@ -132,18 +132,25 @@
 
  const toSamp = (c) => {
   const p=c.protocol;
-  return {slug:p.slug,y:c.bucket===LT_B?1:0,tvl_usd:p.tvl_usd,age_days:c.age_days,listed_at:p.listed_at,chain_count:max(1,p.chains.length),c1:p.chains[0]||'Other',change_7d:p.change_7d,category:catOf(p)};
+  return {slug:p.slug,y:c.bucket===LT_B?1:0,tvl_usd:p.tvl_usd,age_days:c.age_days,listed_at:p.listed_at,chain_count:max(1,p.chains.length),chains:p.chains.length?p.chains.slice(0,5):['Other'],change_7d:p.change_7d,category:catOf(p)};
  };
  const buildLogSamples = (cls) => cls.filter((c)=>c.bucket!==EX_B).map(toSamp).sort(cmpS);
 
  // L2-regularized Newton-IRLS logistic fit over requested feature keys
- function fitLogisticCore(train,keys=ALL5,lam=4.0,iters=25,initW=null) {
+ function fitLogisticCore(train,keys=ALL,lam=2.0,iters=25,initW=null) {
   const gR=sum(train,(r)=>r.y)/train.length, ages=train.map((r)=>r.age_days).filter((v)=>v!==null), mA=ages.length?median(ages):365;
-  const cnt=(fn)=>{ const mp=new Map(); for (const r of train) { const k=fn(r), c=mp.get(k)||{p:0,t:0}; c.p+=r.y; c.t++; mp.set(k,c); } return mp; };
-  const cats=cnt((r)=>r.category), chs=keys.includes('chRate')?cnt((r)=>r.c1):null;
-  const sm=(mp,k,y,tr)=>{ const s=mp.get(k)||{p:0,t:0}; return ((tr?s.p-y:s.p)+8*gR)/((tr?s.t-1:s.t)+8); };
+  const cats=new Map(), chs=keys.includes('chRate')?new Map():null;
+  for (const r of train) {
+   const c=cats.get(r.category)||{p:0,t:0}; c.p+=r.y; c.t++; cats.set(r.category,c);
+   if (chs) for (const ch of r.chains) { const x=chs.get(ch)||{p:0,t:0}; x.p+=r.y; x.t++; chs.set(ch,x); }
+  }
+  const sm=(mp,k,y,tr,kk)=>{ const s=mp.get(k)||{p:0,t:0}; return ((tr?s.p-y:s.p)+kk*gR)/((tr?s.t-1:s.t)+kk); };
   const feat=(r,tr)=>{
-   const mp={tvl:lg10(1+r.tvl_usd),age:lg10(1+(r.age_days!==null?r.age_days:mA)),chains:lg10(1+r.chain_count),flow:clamp(r.change_7d!==null?r.change_7d:0,-50,100),cat:logit(sm(cats,r.category,r.y,tr)),chRate:chs?logit(sm(chs,r.c1,r.y,tr)):0};
+   const mp={
+    tvl:lg10(1+r.tvl_usd),age:lg10(1+(r.age_days!==null?r.age_days:mA)),chains:lg10(1+r.chain_count),
+    flow:clamp(r.change_7d!==null?r.change_7d:0,-50,100),cat:logit(sm(cats,r.category,r.y,tr,6)),
+    chRate:chs?sum(r.chains,(ch)=>logit(sm(chs,ch,r.y,tr,8)))/r.chains.length:0,noDate:r.listed_at===null?1:0
+   };
    return keys.map((k)=>mp[k]);
   };
   const rawX=train.map((r)=>feat(r,true)), d=rawX[0].length, mu=zA(d), sd=zA(d);
@@ -172,23 +179,19 @@
  };
  const aucBr = (ps,ys) => ({auc:rocAuc(ps,ys),brier:sum(ps,(p,i)=>(p-ys[i])**2)/ps.length});
 
- const cvOddsPreds = (samples,iters=25,keys=ALL5) => {
+ const cvOddsPreds = (samples,iters=25,keys=ALL) => {
   const cvP=[], cvY=[];
-  for (let f=0;f<5;f++) { const m=fitLogisticCore(samples.filter((_,i)=>i%5!==f),keys,4.0,iters); for (const r of samples.filter((_,i)=>i%5===f)) { cvP.push(m.predictRaw(r).prob); cvY.push(r.y); } }
+  for (let f=0;f<5;f++) { const m=fitLogisticCore(samples.filter((_,i)=>i%5!==f),keys,2.0,iters); for (const r of samples.filter((_,i)=>i%5===f)) { cvP.push(m.predictRaw(r).prob); cvY.push(r.y); } }
   return {cvP,cvY,...aucBr(cvP,cvY)};
  };
 
  function evalOddsAblation(samples,wfTr,wfTe,bCv,bWf) {
   const wfS=(keys)=>{ const m=fitLogisticCore(wfTr,keys); return aucBr(wfTe.map((r)=>m.predictRaw(r).prob),wfTe.map((r)=>r.y)); };
   const sg=(v)=>(v>=0?'+':'')+v.toFixed(3);
-  return [['tvl','log10(1+TVL)'],['age','log10(1+Age)'],['chains','log10(1+Chains)'],['flow','7d TVL Flow'],['cat','Category Live Rate'],['chRate','Chain Live Rate']].map(([k,term]) => {
-   if (k==='chRate') {
-    const c6=cvOddsPreds(samples,25,[...ALL5,k]), w6=wfS([...NOAGE,k]);
-    return {model:'P(token)',term,cv_metric:c6.auc.toFixed(3)+' ('+sg(c6.auc-bCv.auc)+')',wf_metric:w6.auc.toFixed(3)+' ('+sg(w6.auc-bWf.auc)+')',status:w6.auc>bWf.auc?'KEPT':'DROPPED'};
-   }
-   const cD=cvOddsPreds(samples,25,ALL5.filter((x)=>x!==k));
-   if (k==='age') return {model:'P(token)',term,cv_metric:'dAUC '+sg(bCv.auc-cD.auc),wf_metric:wfS(ALL5).auc.toFixed(3)+' vs '+bWf.auc.toFixed(3),status:'COHORT-GATED'};
-   const wD=wfS(NOAGE.filter((x)=>x!==k)), dC=bCv.auc-cD.auc, dW=bWf.auc-wD.auc;
+  return [['tvl','log10(1+TVL)'],['age','log10(1+Age)'],['chains','log10(1+Chains)'],['flow','7d TVL Flow'],['cat','Category Live Rate'],['chRate','Chain Live Rate (<=5)'],['noDate','Missing Date Flag']].map(([k,term]) => {
+   const cD=cvOddsPreds(samples,25,ALL.filter((x)=>x!==k)), dC=bCv.auc-cD.auc;
+   if (k==='age'||k==='noDate') return {model:'P(token)',term,cv_metric:'dAUC '+sg(dC),wf_metric:k==='age'?wfS([...NOAGE,'age']).auc.toFixed(3)+' vs '+bWf.auc.toFixed(3):'n/a (dated WF)',status:'COHORT-GATED'};
+   const wD=wfS(NOAGE.filter((x)=>x!==k)), dW=bWf.auc-wD.auc;
    return {model:'P(token)',term,cv_metric:'dAUC '+sg(dC),wf_metric:'dAUC '+sg(dW),status:dC>0?'KEPT':'DROPPED'};
   });
  }
@@ -207,11 +210,11 @@
   const wfM=fitLogisticCore(wfTr,NOAGE), wfStat=aucBr(wfTe.map((r)=>wfM.predictRaw(r).prob),wfTe.map((r)=>r.y));
   const ablation=evalOddsAblation(samples,wfTr,wfTe,cvRes,wfStat), full=fitLogisticCore(samples), liveN=samples.filter((s)=>s.y===1).length, w=full.w;
   return {
-   summary:{dataset_n:samples.length,live_count:liveN,pre_token_count:samples.length-liveN,lambda:4.0,weights:{bias:rN(w[0]),log_tvl:rN(w[1]),log_age:rN(w[2]),log_chains:rN(w[3]),change_7d:rN(w[4]),cat_live_logit:rN(w[5])},cv_roc_auc:rN(auc),wf_roc_auc:rN(wfStat.auc),cv_brier:rN(brier),wf_brier:rN(wfStat.brier),cv_log_loss:rN(logLoss),calibration_buckets:cals,ablation},
+   summary:{dataset_n:samples.length,live_count:liveN,pre_token_count:samples.length-liveN,lambda:2.0,weights:{bias:rN(w[0]),log_tvl:rN(w[1]),log_age:rN(w[2]),log_chains:rN(w[3]),change_7d:rN(w[4]),cat_live_logit:rN(w[5]),chain_live_logit:rN(w[6]),no_date:rN(w[7])},cv_roc_auc:rN(auc),wf_roc_auc:rN(wfStat.auc),cv_brier:rN(brier),wf_brier:rN(wfStat.brier),cv_log_loss:rN(logLoss),calibration_buckets:cals,ablation},
    core:full,
    predictWithContribs:(item)=>{
     const {prob,zp}=full.predictRaw(toSamp(item));
-    return {p_token:rN(clamp(prob,0.01,0.99)),contribs:{tvl_contrib:rN(zp[0],3),age_contrib:rN(zp[1],3),chain_contrib:rN(zp[2],3),flow_contrib:rN(zp[3],3),category_contrib:rN(zp[4],3)}};
+    return {p_token:rN(clamp(prob,0.01,0.99)),contribs:{tvl_contrib:rN(zp[0],3),age_contrib:rN(zp[1],3),chain_contrib:rN(zp[2],3),flow_contrib:rN(zp[3],3),category_contrib:rN(zp[4],3),chain_rate_contrib:rN(zp[5],3),no_date_contrib:rN(zp[6],3)}};
    },
   };
  }
@@ -275,7 +278,7 @@
   const B=reps||200, rng=mulberry32(20261114), allS=buildLogSamples(cls), cS=cands.map(toSamp);
   const sampA=(arr)=>zA(arr.length,()=>arr[flr(rng()*arr.length)]), rA=cands.map(()=>[]), eA=cands.map(()=>[]);
   for (let b=0;b<B;b++) {
-   const bp=sampA(peers), cv=fitHuberSizeCurve(bp), cm=keepCat?fitCategoryFactors(bp,cv.a,cv.b):null, ob=fitLogisticCore(sampA(allS),ALL5,4.0,8,oddsM.core.w);
+   const bp=sampA(peers), cv=fitHuberSizeCurve(bp), cm=keepCat?fitCategoryFactors(bp,cv.a,cv.b):null, ob=fitLogisticCore(sampA(allS),ALL,2.0,8,oddsM.core.w);
    const sc=cands.map((c,idx)=>{
     const p=c.protocol, tvl=max(p.tvl_usd,1), co=cm?cm.get(catOf(p)):null;
     return {idx,slug:p.slug,ev:rnd(max(1e5,predV(tvl,cv.a,cv.b,co?co.factor:1))*clamp(ob.predictRaw(cS[idx]).prob,0.01,0.99)),tvl};

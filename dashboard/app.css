@@ -62,4 +62,4 @@ tr.data-row:hover{background:var(--sf2)}tr.expand-row td{background:#0d121b;padd
 .peer-delta{font-size:10.5px;padding:3.5px 8px;margin-bottom:4px;color:var(--mu);gap:8px}
 .playbook-list{gap:6px}.step-card{padding:5.5px 8px}
 .step-meta{margin-bottom:1.5px;font-size:9.5px;color:var(--cy)}.step-text{font-size:10.5px;color:var(--tx);line-height:1.28}
-.acct-grid{gap:9px;margin-top:6px}.footer{margin-top:5px;color:var(--dm);font-size:10px}
+.acct-grid{gap:9px;margin-top:6px}.audit-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0f141e;border:1px solid var(--bd);border-radius:7px;padding:4px 10px;margin-top:5px;font-size:10.5px;color:var(--tx)}.footer{margin-top:5px;color:var(--dm);font-size:10px}
